@@ -14,10 +14,13 @@
  * rather than skipping it and verifying against fewer types than the file
  * declares. See userdef.c.
  */
-static char *Version = "$Header: /Users/dlr/src/mdfind/RCS/hashpipe.c,v 1.250 2026/11/27 20:23:22 dlr Exp dlr $";
+static char *Version = "$Header: /Users/dlr/src/mdfind/RCS/hashpipe.c,v 1.251 2026/12/03 00:15:15 dlr Exp dlr $";
 
 /*
  * $Log: hashpipe.c,v $
+ * Revision 1.251  2026/12/03 00:15:15  dlr
+ * User-defined types with a growing loop no longer run out of memory on long candidates (hx_vm.c 1.8, hx_vm.h 1.18, shared with mdxfind 1.700). The hx VM reclaimed nothing until a password finished, so a loop such as d = d . f(x), once per character of the candidate, needed memory quadratic in the line length: 198 MB at 1,000 bytes, 782 MB at 2,000, ending in "hx: arena alloc failed". The VM now compacts the live values into a fresh block at each loop back-edge once the arena has overflowed, and drops a block over 16 MB back to 256 KB after each password. The largest block for such a type is now 2.2 MB at 2,000 bytes and 22 MB at 20,000. Results are byte-identical to the previous build.
+ *
  * Revision 1.250  2026/11/27 20:23:22  dlr
  * bertillon decodes a $HEX[] plaintext, and a $HEX[] salt given as a separate field, in its hash:plaintext and hash:salt:plaintext forms, as hashpipe reads them (bertillon.h 1.31). No source change in this file; the revision marks the bertillon change. Verified: hashpipe -T 1064 passed, 0 failed.
  *
