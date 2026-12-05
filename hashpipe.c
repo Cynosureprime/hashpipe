@@ -14,10 +14,13 @@
  * rather than skipping it and verifying against fewer types than the file
  * declares. See userdef.c.
  */
-static char *Version = "$Header: /Users/dlr/src/mdfind/RCS/hashpipe.c,v 1.251 2026/12/03 00:15:15 dlr Exp dlr $";
+static char *Version = "$Header: /Users/dlr/src/mdfind/RCS/hashpipe.c,v 1.252 2026/12/05 06:59:19 dlr Exp dlr $";
 
 /*
  * $Log: hashpipe.c,v $
+ * Revision 1.252  2026/12/05 06:59:19  dlr
+ * Verify functions and self-test vectors for e1066-e1070; Maphashcat table now included from shared maphashcat_data.h.
+ *
  * Revision 1.251  2026/12/03 00:15:15  dlr
  * User-defined types with a growing loop no longer run out of memory on long candidates (hx_vm.c 1.8, hx_vm.h 1.18, shared with mdxfind 1.700). The hx VM reclaimed nothing until a password finished, so a loop such as d = d . f(x), once per character of the candidate, needed memory quadratic in the line length: 198 MB at 1,000 bytes, 782 MB at 2,000, ending in "hx: arena alloc failed". The VM now compacts the live values into a fresh block at each loop back-edge once the arena has overflowed, and drops a block over 16 MB back to 256 KB after each password. The largest block for such a type is now 2.2 MB at 2,000 bytes and 22 MB at 20,000. Results are byte-identical to the previous build.
  *
@@ -1593,406 +1596,7 @@ struct hashtype {
 struct MapHashcat {
   unsigned int hc, mdx;
 } Maphashcat[] = {
-    {0,    1},
-    {10,   373},
-    {11,   373},  /* 11 | Joomla < 2.5.18  */
-    {12,   855},  /* 12 | PostgreSQL */
-    {20,   394},
-    {21,   394},
-    {22,   856},  /* 22 | Juniper NetScreen/SSG (ScreenOS) */
-    {23,   857},  /* 23 | Skype */
-    {24,   394},  /* 24 | SolarWinds Serv-U */
-    {30,   801},  /* md5(utf16le($pass).$salt) */
-    {40,   802},  /* md5($salt.utf16le($pass)) */
-    {50,   792},  /* HMAC-MD5 (key = $pass) */
-    {60,   214},
-    {70,   800},  /* md5(utf16le($pass)) */
-    {100,  8},
-    {101,  457},  /* 101 | nsldap, SHA-1(Base64), Netscape LDAP SHA */
-    {110,  405},
-    {111,  833},  /* 111 | nsldaps, SSHA-1(Base64), Netscape LDAP SSHA */
-    {112,  834},  /* 112 | Oracle S: Type (Oracle 11+) = sha1($pass.hex_decode($salt)) */
-    {120,  385},
-    {121,  414},
-    {122,  853},  /* 122 | macOS v10.4-10.6 SHA1($salt.$pass) */
-    {124,  385},  /* 124 | Django (SHA-1) */
-    {125,  887},  /* 125 | ArubaOS */
-    {130,  803},  /* sha1(utf16le($pass).$salt) */
-    {131,  850},  /* 131 | MSSQL (2000) */
-    {132,  851},  /* 132 | MSSQL (2005) */
-    {133,  858},  /* 133 | JudyJ[JOB_PEOPLESOFT] */
-    {140,  804},  /* sha1($salt.utf16le($pass)) */
-    {141,  859},  /* 141 | JudyJ[JOB_EPISERVER] 6.x < .NET 4 */
-    {150,  793},  /* HMAC-SHA1 (key = $pass) */
-    {160,  215},
-    {170,  727},
-    {200,  456},
-    {300,  259},
-    {400,  455},
-    {500,  511},  /* md5crypt */
-    {501,  885},  /* 501 | Juniper IVE */
-    {600,  841},  /* BLAKE2b-512 */
-    {610,  842},  /* BLAKE2b-512($pass.$salt) */
-    {620,  843},  /* BLAKE2b-512($salt.$pass) */
-    {900,  3},
-    {1000, 369},  /* NTLM */
-    {1100, 439},  /* 1100 | Domain Cached Credentials (DCC), MS Cache */
-    {1300, 9},
-    {1310, 831},  /* 1310 | sha224($pass.$salt) */
-    {1320, 832},  /* 1320 | sha224($salt.$pass) */
-    {1400, 10},
-    {1410, 413},
-    {1411, 835},  /* 1411 | SSHA-256(Base64), LDAP {SSHA256} */
-    {1420, 412},
-    {1421, 860},  /* 1421 | hMailServer */
-    {1430, 806},  /* sha256(utf16le($pass).$salt) */
-    {1440, 807},  /* sha256($salt.utf16le($pass)) */
-    {1441, 859},  /* 1441 | JudyJ[JOB_EPISERVER] 6.x >= .NET 4 */
-    {1450, 795},  /* HMAC-SHA256 (key = $pass) */
-    {1460, 217},
-    {1470, 805},  /* sha256(utf16le($pass)) */
-    {1500, 500},  /* DES */
-    {1600, 461},  /* APR1 */
-    {1700, 12},   /* SHA-512 */
-    {1710, 386},
-    {1711, 836},  /* 1711 | SSHA-512(Base64), LDAP {SSHA512} */
-    {1720, 388},
-    {1722, 854},  /* 1722 | macOS v10.7 SHA512($salt.$pass) */
-    {1730, 809},  /* sha512(utf16le($pass).$salt) */
-    {1731, 852},  /* 1731 | MSSQL (2012, 2014) */
-    {1740, 810},  /* sha512($salt.utf16le($pass)) */
-    {1750, 797},  /* HMAC-SHA512 (key = $pass) */
-    {1760, 218},
-    {1770, 808},  /* sha512(utf16le($pass)) */
-    {1800, 513},  /* sha512crypt */
-    {2100, 918},   /* 2100 | Domain Cached Credentials 2 (DCC2), MS Cache 2*/
-    {2400, 861},  /* 2400 | Cisco-PIX MD5 */
-    {2410, 862},  /* 2410 | Cisco-ASA MD5 */
-    {2500, 65535}, /* 2500 | WPA/WPA2 */
-    {2600, 1},    /* 2600 | md5(md5($pass)) -> MD5 iter 2 */
-    {2611, 31},
-    {2612, 886},  /* 2612 | PHPS */
-    {2630, 373},  /* 2630 | md5(md5($pass.$salt)) */
-    {2711, 31},
-    {2811, 367},  /* 2811 | MyBB 1.2+ */
-    {3000, 379},  /* LM */
-    {3100, 896},  /* 3100 | Oracle H: Type (Oracle 7+) */
-    {3200, 450},  /* bcrypt */
-    {3500, 303},  /* 3500 | md5(md5(md5($pass))) */
-    {3610, 356},  /* 3610 | md5(md5(md5($pass)).$salt) */
-    {3710, 441},
-    {3711, 863},  /* 3711 | MediaWiki B type */
-    {3730, 864},  /* 3730 | md5($salt1.strtoupper(md5($salt2.$pass))) */
-    {3800, 411},
-    {3910, 458},
-    {4010, 516},
-    {4110, 515},
-    {4300, 2},
-    {4400, 178},
-    {4410, 555},  /* 4410 | md5(sha1($pass).$salt) */
-    {4420, 443},  /* 4420 | md5(sha1($pass.$salt)) */
-    {4430, 817},  /* 4430  | md5(sha1($salt.$pass)) */
-    {4500, 8},
-    {4510, 310},  /* 4510 | sha1(sha1($pass).$salt) */
-    {4520, 520},
-    {4521, 579},  /* 4521 | Redmine -> SHA1SHA1PASSSALT */
-    {4522, 579},  /* 4522 | PunBB -> SHA1SHA1PASSSALT */
-    {4700, 160},
-    {4710, 587},  /* 4710 | sha1(md5($pass).$salt) */
-    {4711, 308},  /* 4711 | Huawei sha1(md5($pass).$salt) */
-    {4800, 888},  /* 4800 | iSCSI CHAP authentication, MD5(CHAP) */
-    {4900, 395},
-    {5000, 894},  /* 5000 | sha1(sha1($salt.$pass.$salt)) */
-    {5100, 1},
-    {5200, 919},   /* 5200 | Password Safe v3 */
-    {5300, 920},   /* 5300 | IKE-PSK MD5 */
-    {5400, 921},   /* 5400 | IKE-PSK SHA1 */
-    {5500, 897},  /* 5500 | NetNTLMv1 */
-    {5600, 898},  /* 5600 | NetNTLMv2 */
-    {5700, 865},  /* 5700 | Cisco-IOS type 4 (SHA256) */
-    {5720, 866},  /* 5720 | Cisco-ISE (SHA256, binary salt, 129 iter) */
-    {5800, 867},  /* 5800 | Samsung Android Password/PIN  */
-    {6000, 118},
-    {6050, 798},  /* 6050 | HMAC-RIPEMD160 (key = $pass) */
-    {6060, 211},  /* 6060 | HMAC-RIPEMD160 (key = $salt) */
-    {6100, 5},
-    {6211, 65535}, /* truecrypt */
-    {6212, 65535},
-    {6213, 65535},
-    {6221, 65535},
-    {6222, 65535},
-    {6223, 65535},
-    {6231, 65535},
-    {6232, 65535},
-    {6233, 65535},
-    {6241, 65535},
-    {6242, 65535},
-    {6243, 65535},
-    {6300, 868},  /* 6300 | AIX {smd5}  */
-    {6400, 870},  /* 6400 | AIX {ssha256} */
-    {6500, 871},  /* 6500 | AIX {ssha512}  */
-    {6600, 65535}, /* 6600 | 1Password, agilekeychain */
-    {6700, 869},  /* 6700 | AIX {ssha1} */
-    {6800, 899},  /* 6800 | LastPass + LastPass sniffed */
-    {6900, 13},
-    {7000, 900},  /* 7000 | FortiGate (FortiOS) */
-    {7100, 533},  /* 7100 | OSX v10.8+ (JudyJ[JOB_PKCS5S2]-SHA512) */
-    {7200, 533},  /* 7200 | GRUB 2 (PBKDF2-SHA512 via $ml$ conversion) */
-    {7300, 872},  /* 7300 | IPMI2 RAKP HMAC-SHA1 */
-    {7350, 873},  /* 7350 | IPMI2 RAKP HMAC-MD5 */
-    {7400, 512},  /* sha256crypt */
-    {7401, 875},  /* 7401 | MySQL $A$ (sha256crypt) */
-    {7500, 874},  /* 7500 | Kerberos 5 AS-REQ Pre-Auth etype 23 */
-    {7700, 922},  /* 7700 | SAP CODVN B (BCODE) */
-    {7701, 923},  /* 7701 | SAP CODVN B (BCODE) 4-byte */
-    {7800, 924},  /* 7800 | SAP CODVN F/G (PASSCODE) */
-    {7801, 925},  /* 7801 | SAP CODVN F/G (PASSCODE) 5-byte */
-    {7900, 876},  /* 7900 | JudyJ[JOB_DRUPAL7] */
-    {8000, 877},  /* 8000 | Sybase ASE */
-    {8100, 878},  /* 8100 | Citrix NetScaler  */
-    {8200, 65535}, /* 8200 | 1Password, cloudkeychain */
-    {8300, 879},  /* 8300 | DNSSEC (NSEC3) */
-    {8400, 880},  /* 8400 | JudyJ[JOB_WBB3] */
-    {8500, 881},  /* RACF */
-    {8501, 926},  /* 8501 | AS/400 DES */
-    {8600, 882},  /* 8600 | Lotus Notes/Domino 5  */
-    {8700, 883},  /* 8700 | Lotus Notes/Domino 6 */
-    {8800, 65535}, /* 8800 | Android FDE <= 4.3 */
-    {8900, 884},  /* scrypt */
-    {9000, 65535}, /* 9000 | Password Safe v2 */
-    {9100, 901},  /* 9100 | Lotus Notes/Domino 8 */
-    {9200, 529},  /* 9200 | Cisco-IOS $8$ (JudyJ[JOB_PKCS5S2]-SHA256) */
-    {9300, 917},   /* 9300 | Cisco-IOS $9$ (scrypt) */
-    {9400, 65535}, /* 9400 | MS Office 2007  */
-    {9500, 65535}, /* 9500 | MS Office 2010 */
-    {9600, 65535}, /* 9600 | MS Office 2013  */
-    {9700, 65535}, /* MS office */
-    {9710, 65535}, /* MS office */
-    {9720, 65535}, /* MS office */
-    {9800, 65535}, /* MS office */
-    {9810, 65535}, /* MS office */
-    {9820, 65535}, /* MS office */
-    {9900, 264},
-    {10000, 530},  /* 10000 | Django (JudyJ[JOB_PKCS5S2]-SHA256) */
-    {10100, 902},  /* SipHash */
-    {10200, 903},  /* CRAM-MD5 */
-    {10300, 904},   /* 10300 | SAP CODVN H (PWDSALTEDHASH) iSSHA-1 */
-    {10400, 65535}, /* 10400 | PDF 1.1 - 1.3 (Acrobat 2 - 4) */
-    {10410, 65535}, /* 10410 | PDF 1.1 - 1.3 (Acrobat 2 - 4), collider #1 */
-    {10420, 65535}, /* 10420 | PDF 1.1 - 1.3 (Acrobat 2 - 4), collider #2 */
-    {10500, 65535}, /* 10500 | PDF 1.4 - 1.6 (Acrobat 5 - 8) */
-    {10600, 65535}, /* 10600 | PDF 1.7 Level 3 (Acrobat 9) */
-    {10700, 65535}, /* 10700 | PDF 1.7 Level 8 (Acrobat 10 - 11) */
-    {10800, 11},
-    {10810, 811},  /* 10810 | sha384($pass.$salt) */
-    {10820, 812},  /* 10820 | sha384($salt.$pass) */
-    {10830, 814},  /* 10830 | sha384(utf16le($pass).$salt) */
-    {10840, 815},  /* 10840 | sha384($salt.utf16le($pass)) */
-    {10870, 813},  /* 10870 | sha384(utf16le($pass)) */
-    {10900, 530},  /* 10900 | JudyJ[JOB_PKCS5S2]-HMAC-SHA256 */
-    {10901, 905},  /* 10901 | RedHat 389-DS LDAP (PBKDF2-HMAC-SHA256) */
-    {11000, 394},  /* 11000 | PrestaShop - md5($salt.$pass) */
-    {11100, 906},   /* 11100 | PostgreSQL CRAM (MD5) */
-    {11200, 907},   /* 11200 | MySQL CRAM (SHA1) */
-    {11300, 65535}, /* 11300 | Bitcoin/Litecoin wallet.dat */
-    {11400, 65535}, /* 11400 | SIP digest authentication (MD5) */
-    {11500, 65535}, /* CRC32 */
-    {11600, 1000},  /* 11600 | 7-Zip (7zAES)  */
-    {11700, 427},
-    {11750, 837},  /* 11750 | HMAC-Streebog-256 (key = $pass) */
-    {11760, 838},  /* 11760 | HMAC-Streebog-256 (key = $salt) */
-    {11780, 428},
-    {11800, 428},  /* 11800 | GOST R 34.11-2012 (Streebog) 512-bit */
-    {11850, 839},  /* 11850 | HMAC-Streebog-512 (key = $pass) */
-    {11860, 840},  /* 11860 | HMAC-Streebog-512 (key = $salt) */
-    {11900, 531},  /* 11900 | JudyJ[JOB_PKCS5S2]-HMAC-MD5 */
-    {12000, 532},  /* 12000 | JudyJ[JOB_PKCS5S2]-HMAC-SHA1 */
-    {12001, 534},  /* 12001 | Atlassian (JudyJ[JOB_PKCS5S2]-HMAC-SHA1)  */
-    {12100, 533},  /* 12100 | JudyJ[JOB_PKCS5S2]-HMAC-SHA512 */
-    {12150, 908},   /* 12150 | Apache Shiro 1 SHA-512 */
-    {12200, 909},   /* 12200 | eCryptfs */
-    {12300, 910},   /* 12300 | Oracle T: Type (Oracle 12+) */
-    {12400, 997},  /* BSDi Extended DES (BSDICRYPT) */
-    {12500, 65535}, /* 12500 | RAR3-hp */
-    {12600, 911},   /* 12600 | ColdFusion 10+ */
-    {12700, 65535}, /* 12700 | Blockchain, My Wallet */
-    {12800, 912},   /* 12800 | MS-AzureSync  PBKDF2-HMAC-SHA256 */
-    {12900, 913},   /* 12900 | Android FDE (Samsung DEK) */
-    {13000, 65535}, /* 13000 | RAR5  */
-    {13100, 914},   /* 13100 | Kerberos 5 TGS-REP etype 23 */
-    {13200, 915},   /* 13200 | AxCrypt */
-    {13300, 916},   /* 13300 | AxCrypt in-memory SHA1  */
-    {13400, 65535}, /* 13400 | KeePass 1 (AES/Twofish) and KeePass 2 (AES) */
-    {13500, 927},  /* 13500 | PeopleSoft PS-TOKEN */
-    {13600, 65535}, /* 13600 | WinZip */
-    {13711, 65535}, /* Veracrypt */
-    {13712, 65535},
-    {13713, 65535},
-    {13721, 65535},
-    {13722, 65535},
-    {13723, 65535},
-    {13731, 65535},
-    {13732, 65535},
-    {13733, 65535},
-    {13741, 65535},
-    {13742, 65535},
-    {13743, 65535},
-    {13751, 65535},
-    {13752, 65535},
-    {13753, 65535},
-    {13761, 65535},
-    {13762, 65535},
-    {13763, 65535},
-    {13800, 928},  /* 13800 | Windows Phone 8+ PIN/password */
-    {13900, 438},  /* 13900 | OpenCart -- e438 sha1(salt.sha1(salt.sha1(pass))) */
-    {14000, 848},  /* 14000 | DES (PT = $salt, key = $pass) */
-    {14100, 849},  /* 14100 | 3DES (PT = $salt, key = $pass) */
-    {14200, 929},  /* 14200 | RACF KDFAES */
-    {14400, 521},  /* 14400 | sha1(CX) */
-    {14600, 65535}, /* 14600 | LUKS */
-    {14700, 65535}, /* 14700 | iTunes backup < 10.0 */
-    {14800, 65535}, /* 14800 | iTunes backup >= 10.0 */
-    {14900, 65535},
-    {15000, 386}, /* 15000 | FileZilla Server >= 0.9.55 -- e386 sha512(pass.salt) */
-    {15100, 999},   /* 15100 | Juniper/NetBSD sha1crypt */
-    {15200, 65535}, /* 15200 | Blockchain, My Wallet, V2 */
-    {15300, 65535}, /* 15300 | DPAPI masterkey file v1 and v2  */
-    {15400, 65535}, /* ChaCha20 */
-    {15500, 65535}, /* 15500 | JKS Java Key Store Private Keys (SHA1) */
-    {15600, 65535}, /* 15600 | Ethereum Wallet, JudyJ[JOB_PKCS5S2]-HMAC-SHA256 */
-    {15700, 65535}, /* 15700 | Ethereum Wallet, SCRYPT */
-    {16100, 930},  /* 16100 | TACACS+ */
-    {16200, 931},  /* 16200 | Apple Secure Notes */
-    {16400, 932},  /* 16400 | CRAM-MD5 Dovecot */
-    {16500, 933},  /* 16500 | JWT (JSON Web Token) */
-    {16700, 931},  /* 16700 | FileVault 2 (same as 16200 Apple Secure Notes) */
-    {16800, 942},  /* 16800 | WPA-PMKID-PBKDF2 */
-    {16900, 944},  /* 16900 | Ansible Vault */
-    {17300, 88},   /* 17300 | SHA3-224 */
-    {17400, 89},   /* 17400 | SHA3-256 */
-    {17500, 90},   /* 17500 | SHA3-384 */
-    {17600, 91},   /* 17600 | SHA3-512 */
-    {17700, 84},   /* 17700 | Keccak-224 */
-    {17800, 85},   /* 17800 | Keccak-256 */
-    {17900, 86},   /* 17900 | Keccak-384 */
-    {18000, 87},   /* 18000 | Keccak-512 */
-    {18300, 945},  /* 18300 | Apple File System (APFS) */
-    {18500, 287},  /* 18500 | sha1(md5(md5($pass))) */
-    {19000, 934},  /* 19000 | QNX /etc/shadow (MD5) */
-    {19100, 935},  /* 19100 | QNX /etc/shadow (SHA256) */
-    {19200, 936},  /* 19200 | QNX /etc/shadow (SHA512) */
-    {19210, 937},  /* 19210 | QNX 7 /etc/shadow (SHA512) */
-    {19300, 938},  /* 19300 | sha1($salt1.$pass.$salt2) */
-    {19500, 939},  /* 19500 | Ruby on Rails Restful-Authentication */
-    {19800, 940},  /* 19800 | Kerberos 5, etype 17, Pre-Auth */
-    {19900, 941},  /* 19900 | Kerberos 5, etype 18, Pre-Auth */
-    {20200, 533},  /* 20200 | Python passlib pbkdf2-sha512 */
-    {20300, 530},  /* 20300 | Python passlib pbkdf2-sha256 */
-    {20400, 532},  /* 20400 | Python passlib pbkdf2-sha1 */
-    {20600, 946},  /* 20600 | Oracle Transportation Management (SHA256) */
-    {20710, 382},  /* 20710 | sha256(sha256($pass).$salt) */
-    {21500, 949},  /* 21500 | SolarWinds Orion */
-    {21501, 950},  /* 21501 | SolarWinds Orion v2 */
-    {21600, 948},  /* 21600 | Web2py pbkdf2-sha512 */
-    {20711, 891},  /* 20711 | AuthMe sha256 ($SHA$salt$hash) */
-    {20712, 892},  /* 20712 | RSA NetWitness (UCHASH:BASE64SALT) */
-    {20720, 523},  /* 20720 | sha256($salt.sha256($pass)) */
-    {20730, 413},  /* 20730 | sha256(sha256($pass.$salt)) */
-    {20800, 164},  /* 20800 | sha256(md5($pass)) */
-    {20900, 442},  /* 20900 | md5(sha1($pass).md5($pass).sha1($pass)) */
-    {21000, 38},   /* 21000 | BitShares sha512(sha512_bin($pass)) */
-    {21100, 469},  /* 21100 | sha1(md5($pass.$salt)) */
-    {21200, 440},  /* 21200 | md5(sha1($salt).md5($pass)) */
-    {21300, 528},  /* 21300 | md5($salt.sha1($salt.$pass)) */
-    {21310, 822},  /* 21310 | md5($salt.sha1($pepper.$pass)) */
-    {21400, 36},   /* 21400 | sha256(sha256_bin($pass)) */
-    {21420, 826},  /* 21420 | sha256($salt.sha256_raw($pass)) */
-    {21900, 821},  /* 21900 | md5(md5($pass.$salt).$pepper) */
-    {22000, 942},  /* 22000 | WPA-PBKDF2-PMKID+EAPOL */
-    {22001, 990},  /* 22001 | WPA-PMK-PMKID+EAPOL (raw PMK) */
-    {22200, 893},  /* 22200 | Citrix NetScaler SHA512 */
-    {22300, 825},  /* 22300 | sha256($salt.$pass.$salt) */
-    {22301, 947},  /* 22301 | Telegram Mobile App Passcode (SHA256) */
-    {22800, 951},  /* 22800 | Simpla CMS */
-    {23100, 952},  /* 23100 | Apple Keychain */
-    {23300, 953},  /* 23300 | Apple iWork */
-    {23400, 954},  /* 23400 | Bitwarden */
-    {24100, 955},  /* 24100 | MongoDB ServerKey SCRAM-SHA-1 */
-    {24200, 956},  /* 24200 | MongoDB ServerKey SCRAM-SHA-256 */
-    {24300, 823},  /* 24300 | sha1($salt.sha1($pass.$salt)) */
-    {24600, 961},  /* 24600 | SQLCipher */
-    {24800, 958},  /* 24800 | Umbraco HMAC-SHA1 */
-    {24900, 959},  /* 24900 | Dahua Authentication MD5 */
-    {24901, 960},  /* 24901 | Besder Authentication MD5 */
-    {25600, 451},  /* 25600 | bcrypt(md5($pass)) */
-    {25800, 452},  /* 25800 | bcrypt(sha1($pass)) */
-    {26300, 957},  /* 26300 | FortiGate256 (FortiOS256) */
-    {26401, 963},  /* 26401 | AES-128-ECB NOKDF */
-    {26402, 964},  /* 26402 | AES-192-ECB NOKDF */
-    {26403, 965},  /* 26403 | AES-256-ECB NOKDF */
-    {27200, 962},  /* 27200 | Ruby on Rails Restful Auth */
-    {27400, 966},  /* 27400 | VMware VMX */
-    {27800, 972},  /* 27800 | MurmurHash3 */
-    {28400, 967},  /* 28400 | bcrypt(sha512($pass)) */
-    {28600, 968},  /* 28600 | PostgreSQL SCRAM-SHA-256 */
-    {28700, 969},  /* 28700 | Amazon AWS Signature Version 4 */
-    {28800, 970},  /* 28800 | Kerberos 5, etype 17, DB */
-    {28900, 971},  /* 28900 | Kerberos 5, etype 18, DB */
-    {29000, 824},  /* 29000 | sha1($salt.sha1(utf16le($user):utf16le($pass))) */
-    {30000, 889},  /* 30000 | Python Werkzeug MD5 (HMAC-MD5 key=$salt) */
-    {30120, 890},  /* 30120 | Python Werkzeug SHA256 (HMAC-SHA256 key=$salt) */
-    {30420, 36},   /* 30420 | DANE RFC7929/RFC8162 SHA2-256 (truncated SHA256RAW) */
-    {30500, 820},  /* 30500 | md5(md5($salt).md5(md5($pass))) */
-    {30600, 577},  /* 30600 | bcrypt(sha256($pass)) */
-    {30601, 989},  /* 30601 | bcrypt(HMAC-SHA256($pass)) */
-    {30700, 65535}, /* Anope IRC Services — not PBKDF2 */
-    {31000, 844},  /* 31000 | BLAKE2s-256 */
-    {31100, 988},  /* 31100 | ShangMi 3 (SM3) */
-    {31200, 973},  /* 31200 | Veeam VBK */
-    {31300, 974},  /* 31300 | MS SNTP */
-    {31700, 819},  /* 31700 | md5(md5(md5($pass).$salt).$pepper) */
-    {32000, 975},  /* 32000 | NetIQ SSPR (MD5) */
-    {32010, 976},  /* 32010 | NetIQ SSPR (SHA1) */
-    {32020, 977},  /* 32020 | NetIQ SSPR (SHA-1 with Salt) */
-    {32030, 978},  /* 32030 | NetIQ SSPR (SHA-256 with Salt) */
-    {32031, 978},  /* 32031 | Adobe AEM (SSPR, SHA-256 with Salt) */
-    {32040, 979},  /* 32040 | NetIQ SSPR (SHA-512 with Salt) */
-    {32041, 979},  /* 32041 | Adobe AEM (SSPR, SHA-512 with Salt) */
-    {32050, 532},  /* 32050 | NetIQ SSPR (PBKDF2WithHmacSHA1) → PBKDF2_SHA1 */
-    {32300, 980},  /* 32300 | Empire CMS (Admin password) */
-    {32410, 387},  /* 32410 | sha512(sha512($pass).$salt) */
-    {32420, 510},  /* 32420 | sha512(sha512_bin($pass).$salt) */
-    {32600, 827},  /* 32600 | whirlpool($salt.$pass.$salt) */
-    {32800, 188},  /* 32800 | md5(sha1(md5($pass))) */
-    {32900, 981},  /* 32900 | PBKDF1-SHA1 */
-    {33100, 818},  /* 33100 | md5($salt.md5($pass).$salt) — note: different from 515 which is md5($salt.md5($pass.$salt)) */
-    {33300, 828},  /* 33300 | HMAC-BLAKE2S */
-    {33600, 816},  /* 33600 | ripemd320($pass) */
-    {33700, 982},  /* 33700 | Microsoft Online Account */
-    {33800, 983},  /* 33800 | WBB4 bcrypt(bcrypt($pass)) */
-    {33650, 799},  /* 33650 | HMAC-RIPEMD320 (key = $pass) */
-    {33660, 213},  /* 33660 | HMAC-RIPEMD320 (key = $salt) */
-    {33900, 895},  /* 33900 | Citrix NetScaler (PBKDF2-HMAC-SHA256) */
-    {34200, 829},  /* 34200 | MurmurHash64A */
-    {34201, 830},  /* 34201 | MurmurHash64A (seed=0) */
-    {34400, 9},    /* 34400 | sha224(sha224($pass)) */
-    {34500, 766},  /* 34500 | sha224(sha1($pass)) */
-    {34600, 29},   /* 34600 | MD6-256 */
-    {34800, 845},  /* 34800 | BLAKE2b-256 */
-    {34810, 846},  /* 34810 | BLAKE2b-256($pass.$salt) */
-    {34820, 847},  /* 34820 | BLAKE2b-256($salt.$pass) */
-    {34000, 987},  /* 34000 | Argon2 */
-    {35000, 984},  /* 35000 | SAP CODVN H (PWDSALTEDHASH) isSHA512 */
-    {35100, 985},  /* 35100 | sm3crypt $sm3$ */
-    {35200, 986},  /* 35200 | AS/400 SSHA1 */
-    {33000, 991},  /* 33000 | md5($salt1.$pass.$salt2) */
-    {35500, 993},  /* 35500 | WordPress bcrypt(hmac-sha384($pass)) */
-    {35600, 994},  /* 35600 | gost12512crypt */
-    {35800, 992},  /* 35800 | Symfony Legacy SHA256 */
-    {40026, 394},  /* 40026 | PrestaShop - md5($salt.$pass) */
-    {46100, 998},  /* 46100 | gost-yescrypt (team-local mode; not upstream hashcat) */
-    {67000, 995},  /* 67000 | yescrypt */
-    {65535, 65535}  /* EOF */
+#include "maphashcat_data.h"
 };
 
 static int Numtypes;                    /* set from Types[] NULL terminator */
@@ -2538,6 +2142,11 @@ char *Types[] = {
     "SHA1PASSUSERPASSUSER",
     "MD5LMCOLONNTLMUC",
     "MD5-3xMD5UC",
+    "PBKDF2-SHA512-UTF16",
+    "MSSQL2025",
+    "TEAMSPEAK3",
+    "RACFPHRASE",
+    "RACF-KDFAES-PHRASE",
 
 NULL
 
@@ -13816,6 +13425,58 @@ static int verify_racf(const char *hashstr, int hashlen,
     return memcmp(ciphertext, expected, 8) == 0;
 }
 
+/* RACFPHRASE (e1069, hashcat 37400): USER*hexhash.  Chained single-DES over the
+ * EBCDIC passphrase in 8-byte blocks: key[block] = inline-derive(ebcdic ^ prev_out),
+ * plaintext = EBCDIC-uc(username) padded to 8 with 0x40, prev = out.  Stored hash is
+ * the concatenated outputs truncated to pw_len (= passphrase length) bytes.  Uses the
+ * same inline key derivation as verify_racf, so it agrees with mdxfind. */
+static int verify_racfphrase(const char *hashstr, int hashlen,
+    const unsigned char *pass, int passlen)
+{
+    unsigned char *euser    = (unsigned char *)WS->ctx1;
+    unsigned char *deskey   = (unsigned char *)WS->ctx2;
+    unsigned char *prev     = (unsigned char *)WS->ctx3;
+    DES_key_schedule *ks    = (DES_key_schedule *)WS->ctx4;
+    unsigned char *expected = (unsigned char *)WS->gp1;
+    unsigned char *outbuf   = (unsigned char *)WS->gp2;
+    unsigned char *ppe      = (unsigned char *)WS->gp3;
+    const char *star, *hexp;
+    int ulen, hl, plen, nb, blk, b, x;
+
+    star = memchr(hashstr, '*', hashlen);
+    if (!star) return 0;
+    ulen = star - hashstr;
+    if (ulen < 1 || ulen > 8) return 0;
+    hexp = star + 1;
+    hl = hashlen - ulen - 1;
+    if (hl < 18 || hl > 200 || (hl & 1)) return 0;
+    plen = hl / 2;
+    if (passlen != plen) return 0;                 /* candidate length == encoded pw_len */
+    if (hex2bin(hexp, hl, expected) != plen) return 0;
+    for (x = 0; x < 8; x++) {
+        char c = (x < ulen) ? hashstr[x] : ' ';
+        if (c >= 'a' && c <= 'z') c -= 32;
+        euser[x] = a2e[(unsigned char)c];
+    }
+    nb = (plen + 7) / 8;
+    for (x = 0; x < nb * 8; x++) ppe[x] = (x < plen) ? a2e[pass[x]] : 0x40;
+    memset(prev, 0, 8);
+    for (blk = 0; blk < nb; blk++) {
+        for (b = 0; b < 8; b++) {
+            unsigned char val = (ppe[blk*8+b] ^ prev[b] ^ 0x55);
+            val = (val << 1) & 0xfe;
+            { int bits = 0; unsigned char t = val;
+              while (t) { bits += t & 1; t >>= 1; }
+              if ((bits & 1) == 0) val |= 1; }
+            deskey[b] = val;
+        }
+        DES_set_key_unchecked((DES_cblock *)deskey, ks);
+        DES_ecb_encrypt((const_DES_cblock *)euser, (DES_cblock *)(outbuf + blk*8), ks, DES_ENCRYPT);
+        memcpy(prev, outbuf + blk*8, 8);
+    }
+    return memcmp(outbuf, expected, plen) == 0;
+}
+
 /* JUNIPERSSG (e856): MD5(user + ":Administration Tools:" + pass) → juniper_encode
  * Format: 30-char encoded ":" username */
 
@@ -17787,6 +17448,64 @@ static int verify_pbkdf2sha512(const char *hashstr, int hashlen,
     return verify_pbkdf2_generic(hashstr, hashlen, pass, passlen, EVP_sha512(), 64);
 }
 
+/* PBKDF2-SHA512-UTF16 (e1066, hashcat 36600): sha512utf16le:ITER:b64salt:b64hash.
+ * PBKDF2-HMAC-SHA512 over the password zero-extended to UTF-16LE (hashcat's
+ * generic-kernel widening, matching mdxfind's to_utf16le). */
+static int verify_pbkdf2sha512_utf16le(const char *hashstr, int hashlen,
+    const unsigned char *pass, int passlen)
+{
+    unsigned char *u16 = (unsigned char *)WS->u16a;
+    int u16len;
+    if (hashlen < 15 || memcmp(hashstr, "sha512utf16le:", 14) != 0) return 0;
+    u16len = latin1_to_utf16le(pass, passlen, u16, WS_U16_SIZE);
+    return verify_pbkdf2_generic(hashstr, hashlen, u16, u16len, EVP_sha512(), 64);
+}
+
+/* MSSQL2025 (e1067, hashcat 36601): 0x0300 + 8hex salt(4B) + 128hex digest.
+ * PBKDF2-HMAC-SHA512(utf16le(pass), salt, 100000) -> 64 bytes. */
+static int verify_mssql2025(const char *hashstr, int hashlen,
+    const unsigned char *pass, int passlen)
+{
+    unsigned char *u16 = (unsigned char *)WS->u16a;
+    unsigned char *salt = (unsigned char *)WS->gp1;
+    unsigned char *expected = (unsigned char *)WS->ctx1;
+    unsigned char *derived = (unsigned char *)WS->ctx2;
+    int u16len;
+    if (hashlen != 142 || memcmp(hashstr, "0x0300", 6) != 0) return 0;
+    if (verify_cost_exceeds(WS->cur_rate, 100000.0, 100000.0)) return 0;
+    if (hex2bin(hashstr + 6, 8, salt) != 4) return 0;
+    if (hex2bin(hashstr + 14, 128, expected) != 64) return 0;
+    u16len = latin1_to_utf16le(pass, passlen, u16, WS_U16_SIZE);
+    PKCS5_PBKDF2_HMAC((const char *)u16, u16len, salt, 4, 100000,
+        EVP_sha512(), 64, derived);
+    return memcmp(derived, expected, 64) == 0;
+}
+
+/* TEAMSPEAK3 (e1068, hashcat 28300): $teamspeak$3$<28b64 hash>$<152b64 salt>.
+ * sha1( base64(sha1($pass)) . $salt ), salt used verbatim as 152 chars. */
+static int verify_teamspeak3(const char *hashstr, int hashlen,
+    const unsigned char *pass, int passlen)
+{
+    unsigned char *d1 = (unsigned char *)WS->ctx1;
+    char *b28 = (char *)WS->gp1;
+    unsigned char *msg = (unsigned char *)WS->gp2;
+    unsigned char *fin = (unsigned char *)WS->ctx2;
+    unsigned char *target = (unsigned char *)WS->ctx3;
+    int blen, tlen;
+    const char *salt;
+    if (hashlen != 194 || memcmp(hashstr, "$teamspeak$3$", 13) != 0) return 0;
+    if (hashstr[13 + 28] != '$') return 0;
+    salt = hashstr + 13 + 28 + 1;                 /* 152 chars */
+    tlen = base64_decode(hashstr + 13, 28, target, WS_CTX_SIZE);
+    if (tlen != 20) return 0;
+    SHA1(pass, passlen, d1);
+    blen = base64_encode(d1, 20, b28, WS_GP_SIZE);  /* 28 */
+    memcpy(msg, b28, blen);
+    memcpy(msg + blen, salt, 152);
+    SHA1(msg, blen + 152, fin);
+    return memcmp(fin, target, 20) == 0;
+}
+
 /* PKCS5S2 (e534): "{PKCS5S2}" + base64(salt[16] + derived[32])
  * Uses PBKDF2-HMAC-SHA1, 10000 rounds */
 static int verify_pkcs5s2(const char *hashstr, int hashlen,
@@ -18565,6 +18284,105 @@ static int verify_racf_kdfaes(const char *hashstr, int hashlen,
     AES_ecb_encrypt(aes_plain, aes_cipher, aeskey, AES_ENCRYPT);
 
     WS->verify_iter = pbkdf_iters;
+    return memcmp(aes_cipher, expected, 16) == 0;
+}
+
+/* RACF-KDFAES-PHRASE (e1070, hashcat 37500): same memory-hard PBKDF2-SHA256 + AES as
+ * RACF-KDFAES, but Phase 1 is sha256(EBCDIC(passphrase)) || 0x00000000 || (passlen*8 BE),
+ * a 40-byte HMAC key, instead of the DES step.  Header byte 6 is 0x40 (passphrase). */
+static int verify_racfkdfaesphrase(const char *hashstr, int hashlen,
+    const unsigned char *pass, int passlen)
+{
+    unsigned char *expected = (unsigned char *)WS->ctx1;
+    unsigned char *euser = (unsigned char *)WS->ctx2;
+    unsigned char *header = (unsigned char *)WS->ctx5;
+    unsigned char *salt16 = (unsigned char *)WS->ctx6;
+    AES_KEY *aeskey = (AES_KEY *)WS->ctx8;
+    unsigned char *pbkdf_key = (unsigned char *)WS->gp1;   /* up to 40 bytes */
+    unsigned char *pbkdf_salt = (unsigned char *)WS->gp2;
+    unsigned char *pbkdf_out = (unsigned char *)WS->gp3;
+    unsigned char *prelast = (unsigned char *)WS->gp4;
+    unsigned char *membuf = WS->testvec;
+    unsigned char *aes_plain = (unsigned char *)WS->ctx9;
+    unsigned char *aes_cipher = (unsigned char *)WS->ctx10;
+    unsigned char *ebc = (unsigned char *)WS->u16a;        /* EBCDIC passphrase */
+    const char *p, *f[5];
+    int flen[5], i, mem_fac_raw, rep_fac, mem_fac, pbkdf_iters, cur_saltlen;
+
+    if (hashlen < 28 || memcmp(hashstr, "$racf-kdfaes$*", 14) != 0) return 0;
+    p = hashstr + 14;
+    for (i = 0; i < 4; i++) {
+        f[i] = p;
+        const char *star = memchr(p, '*', hashstr + hashlen - p);
+        if (i < 3) { if (!star) return 0; flen[i] = star - p; p = star + 1; }
+        else flen[i] = hashstr + hashlen - p;
+    }
+    if (flen[0] < 1 || flen[0] > 8) return 0;
+    if (flen[1] != 32 || flen[2] != 32 || flen[3] != 32) return 0;
+    if (hex2bin(f[1], 32, header) != 16) return 0;
+    if (hex2bin(f[2], 32, salt16) != 16) return 0;
+    if (hex2bin(f[3], 32, expected) != 16) return 0;
+    if (header[6] != 0x40) return 0;                        /* passphrase flag */
+    mem_fac_raw = ((int)header[8] << 8) | header[9];
+    rep_fac = ((int)header[10] << 8) | header[11];
+    if (mem_fac_raw < 1 || mem_fac_raw > 15 || rep_fac < 1) return 0;
+    mem_fac = (2 << (mem_fac_raw - 1)) / 32;
+    if (mem_fac < 1) return 0;
+    pbkdf_iters = rep_fac * 100;
+    if ((unsigned)mem_fac * 32 > TESTVECSIZE) return 0;
+    if (passlen < 1 || passlen > 100) return 0;
+    if (verify_cost_exceeds(WS->cur_rate, 85000.0,
+        (double)pbkdf_iters * (2 * mem_fac + 1))) return 0;
+
+    /* Phase 1: key40 = sha256(EBCDIC(passphrase)) || 0 || (passlen*8 BE) */
+    for (i = 0; i < passlen; i++) ebc[i] = a2e[pass[i]];
+    SHA256(ebc, passlen, pbkdf_key);
+    memset(pbkdf_key + 32, 0, 8);
+    { unsigned int vv = (unsigned int)passlen * 8;
+      pbkdf_key[36] = (vv >> 24) & 0xff; pbkdf_key[37] = (vv >> 16) & 0xff;
+      pbkdf_key[38] = (vv >> 8) & 0xff;  pbkdf_key[39] = vv & 0xff; }
+
+    for (i = 0; i < 8; i++) {
+        char c = (i < flen[0]) ? f[0][i] : ' ';
+        if (c >= 'a' && c <= 'z') c -= 32;
+        euser[i] = a2e[(unsigned char)c];
+    }
+
+    /* Phase 2: memory fill, HMAC key = 40-byte key40 */
+    memcpy(pbkdf_salt, salt16, 16);
+    pbkdf_salt[16] = (mem_fac >> 24) & 0xff;
+    pbkdf_salt[17] = (mem_fac >> 16) & 0xff;
+    pbkdf_salt[18] = (mem_fac >>  8) & 0xff;
+    pbkdf_salt[19] = (mem_fac      ) & 0xff;
+    cur_saltlen = 20;
+    for (i = 0; i < mem_fac; i++) {
+        racf_pbkdf2_sha256(pbkdf_key, 40, pbkdf_salt, cur_saltlen,
+                           pbkdf_iters, pbkdf_out, prelast);
+        memcpy(membuf + i * 32, pbkdf_out, 32);
+        memcpy(pbkdf_salt, prelast, 16);
+        memcpy(pbkdf_salt + 16, pbkdf_out, 32);
+        cur_saltlen = 48;
+    }
+    /* Phase 3: transposition (key = running out, 32 bytes) */
+    memcpy(pbkdf_key, pbkdf_out, 32);
+    for (i = 0; i < mem_fac; i++) {
+        uint32_t n_val = ((uint32_t)pbkdf_key[28] << 24) |
+                         ((uint32_t)pbkdf_key[29] << 16) |
+                         ((uint32_t)pbkdf_key[30] << 8) | pbkdf_key[31];
+        int n_key = n_val & (mem_fac - 1);
+        racf_pbkdf2_sha256(pbkdf_key, 32, membuf + n_key * 32, 32, 1, pbkdf_out, NULL);
+        memcpy(membuf + i * 32, pbkdf_out, 32);
+        memcpy(pbkdf_key, pbkdf_out, 32);
+    }
+    /* Phase 4: final PBKDF2 */
+    memset(membuf + (mem_fac - 1) * 32, 0, 32);
+    racf_pbkdf2_sha256(pbkdf_key, 32, membuf, (mem_fac - 1) * 32,
+                       pbkdf_iters, pbkdf_out, NULL);
+    /* Phase 5: AES-256-ECB(EBCDIC username padded 16) */
+    memset(aes_plain, 0, 16);
+    memcpy(aes_plain, euser, 8);
+    AES_set_encrypt_key(pbkdf_out, 256, aeskey);
+    AES_ecb_encrypt(aes_plain, aes_cipher, aeskey, AES_ENCRYPT);
     return memcmp(aes_cipher, expected, 16) == 0;
 }
 
@@ -28168,6 +27986,11 @@ static void init_hashtypes(void)
     HTV("PBKDF2-SHA1",   0, verify_pbkdf2sha1, "sha1:100:dGVzdA:JTkptWKRlhEnUcwCFCdX/7Q8iyU=:password123");
     HTV("PBKDF2-SHA256", 0, verify_pbkdf2sha256, "sha256:100:dGVzdA:EzztVA6V4NTgoFma1UJYNBCjBI3mqya9:password123");
     HTV("PBKDF2-SHA512", 0, verify_pbkdf2sha512, "sha512:100:dGVzdA:fUaRYJbFLqw4Gz7AEjFLetYNcozT25qdphhFs+kY5REqO9NCFlt2Y256Lyx78m4jcLd7RB96inePiMCpYgxjNw==:password123");
+    HTV("PBKDF2-SHA512-UTF16", 0, verify_pbkdf2sha512_utf16le, "sha512utf16le:1000:c2FsdA==:B8Cg7NqcpWQv4kJFXN40Zedj1HVEtoHClH+IAQjA5vmk4bxtgleBhQ3VCKh+QxQ1U6xkb7iOkSl5tSnyCb6U9A==:password123");
+    HTV("MSSQL2025", 0, verify_mssql2025, "0x03004db403dd216e4af6400f9021f5a8fe6e691c9dbfde92a786b7254caf121f327d970bda280ae5567fd616a808755d03794aa388891a1bc7aa6378ffe3722b087d4d880459:password123");
+    HTV("TEAMSPEAK3", 0, verify_teamspeak3, "$teamspeak$3$gExnQhhZnVor4lHRRgys351tQeM=$mRgDUkNpd0IwUEcTJQBmE0NHYwdDEhFzQ0VgMRcFJUIRYnaHBwNXRZJwk2ZUaURzdXkVYiUROERmI0hYYGFYCDiIJCeIU3N5EhRVcZFnSIRCJlkUFkY4YFMDcheYeTl4RYZEdpKGJYhxAIQJEYGYEA==:password123");
+    HTV("RACFPHRASE", 0, verify_racfphrase, "HASHCAT*DD99EF466373AE1D373B6C:password123");
+    HTV("RACF-KDFAES-PHRASE", 0, verify_racfkdfaesphrase, "$racf-kdfaes$*USER*E7D7E66D000140000008003200100010*00112233445566778899AABBCCDDEEFF*DD4C47D9A4026BC447C20902F69098B2:password123");
     HTV("PKCS5S2",       0, verify_pkcs5s2, "{PKCS5S2}AAAAAAAAAAAAAAAAAAAAAN+2N9jMqA4+E7Ij9E+o21oauMEHYxLsge+y//Qrfg8E:password123");
     HTV("CISCO8",        0, verify_cisco8, "$8$rndSa1tRndSa1t$oV/qTxtgTZT3qQxAqKfTYwiAut3fNrrjbDr1aEYt6Yo:password123");
 
