@@ -10,7 +10,7 @@ return exit 0. Prose that would help a human orient has been removed on
 purpose.
 
 Every fact here was verified against the tools as they run, at the build named
-in §9, or carried from a recorded measurement that §9 cites. Nothing is
+in §10, or carried from a recorded measurement that §10 cites. Nothing is
 inferred from a type name.
 
 ---
@@ -37,6 +37,12 @@ exception` is hashcat's.
     cannot produce a
     unknown function
     does not apply to
+    Unknown user-defined hash type
+    INVALID LABEL: USER_
+    unexpected character '$'
+    NOTHING was loaded from this file
+    userdef: loaded USER_
+    not on the GPU: it takes a salt or user
 
 ---
 
@@ -172,7 +178,7 @@ not supply:
 
 To build an unsalted-only selection by hand, filter the flag-letter column of
 `hashpipe -N`: `awk 'NR>1 && $4 !~ /s/ && $4 !~ /u/'`. Measured 788 types at
-the build in §9. The count is build-dependent — re-measure, do not carry it.
+the build in §10. The count is build-dependent — re-measure, do not carry it.
 
 ---
 
@@ -344,7 +350,7 @@ the line decides it.
 | run completes, `None found, sorry!`, too few lines processed | one over-long line ended the dictionary read | `LC_ALL=C awk 'length($0)>0 && length($0)<=256'` |
 | whole file matches nothing, presents as a wrong wordlist | CRLF list against LF candidates | `bertillon -p` reports it; `file list.txt` |
 | a type "is not registered" under a lowered `-L` | it was SKIPPED FOR COST — same message | drop the `-L`; at the default a skip means a wrong bench_rates.h rate, a defect to report |
-| gate line comes back bare | four indistinguishable causes, in this order: password wrong; fields in wrong order; plaintext recorded in a different ENCODING from the one hashed; construction not registered | for the encoding, convert the plaintexts with `hashpipe -X` (§4) and gate again; for the last, write it in `hx` + a `userdef` entry. A wider search will NOT find either. |
+| gate line comes back bare | four indistinguishable causes, in this order: password wrong; fields in wrong order; plaintext recorded in a different ENCODING from the one hashed; construction not registered | for the encoding, convert the plaintexts with `hashpipe -X` (§4) and gate again; for the last, write it in `hx` + a `userdef.txt` stanza (§9). A wider search will NOT find either. |
 | a verified line, but candidates derived from it yield nothing | **salt folded into the password field.** Verifies perfectly, so verification cannot catch it. Every recorded plaintext carries the salt. | `bertillon -p`. It reports a run only where EVERY record shares it, so it sees a CONSTANT salt and is blind to one that VARIES — two hex characters over 256 values share no run. Silence there is not a negative. |
 | `bertillon` answers `NOTHING to try` for a value `hashpipe` identifies | **version skew.** `bertillon` and `hashpipe` are ONE binary reached two ways. They cannot disagree unless they are different builds. | run both on the same line; `command -v hashpipe bertillon`; compare md5 |
 | `$NT$`-prefixed hashes match nothing under any channel | mdxfind does not strip the John signature | strip, crack bare, restore before `mdsplit` |
@@ -380,7 +386,136 @@ Found-lines come from `hashpipe` and `mdxfind`, which own that format.
 
 ---
 
-## 9. References
+## 9. Defining a new type: an hx expression in a `userdef.txt` stanza
+
+A construction no built-in computes becomes a type in both mdxfind and hashpipe
+with no C code and no rebuild: write it as an hx expression, test it with
+`hashpipe -X`, and register it in `userdef.txt`. FIRST confirm no built-in
+already does it: gate a known pair (§3). If the expression equals a built-in,
+the loader prints a dedup advisory naming the `eN`; use that, it has a tuned
+GPU path.
+
+Worked example throughout: **`sha1("hedgehog" . salt . pass)`**, the salt an
+email address, the hash list `hash:email`.
+
+### Step 1. Write the expression and prove it against an independent computation
+
+    $ hashpipe -X 'sha1("hedgehog" . salt . pass)' -p password123 -s alice@example.com
+    9183deab30346c910f5d0b1cad532d0f91b78d44
+    $ python3 -c 'import hashlib;print(hashlib.sha1(b"hedgehog"+b"alice@example.com"+b"password123").hexdigest())'
+    9183deab30346c910f5d0b1cad532d0f91b78d44
+
+The second computation must not be hx. Agreement with hx alone proves only that
+hx agrees with itself.
+
+- **Slots:** `pass`, `salt` (`-s`) and `user` (`-u`) are accepted in a user type.
+  `salt2` and `pepper` are REJECTED at load. For a two-salt format, carry the
+  second operand in `user`.
+- **Literals** are double-quoted. `.` concatenates. `sha1()` returns lowercase hex;
+  `sha1_bin()` returns raw bytes. Function names: `hx.1`.
+- **No `$` sigil.** `$salt`, as hashcat writes it, prints
+  `hx:1: unexpected character '$'` to stderr and then a digest to stdout. A
+  pipeline that discards stderr sees a normal result. Read stderr.
+
+### Step 2. Write the stanza
+
+`userdef.txt` lives in the DIRECTORY COMPONENT of `$MDXFIND_CACHE`. That is
+the ONLY place either tool looks. With `MDXFIND_CACHE` unset, no user type loads.
+
+    # sha1 of a fixed prefix, the email address as salt, then the password
+    [HEDGEHOG]
+    id = hedgehog
+    hx = sha1("hedgehog" . salt . pass)
+
+| key | effect |
+|---|---|
+| `[HEDGEHOG]` | output label `USER_HEDGEHOG`. The `USER_` prefix is part of the label |
+| `id` | selector `-m u<id>`: here `-m uhedgehog`. An exact string, never a regex; free-form |
+| `hx` | read verbatim to end of line, never tokenised by the stanza reader |
+| `#`, blank | ignored. An unknown key is warned about and ignored |
+
+### Step 3. Validate the load in BOTH tools
+
+    $ mdxfind -Y        (and: hashpipe -Y)
+    userdef: loaded USER_HEDGEHOG (-m uhedgehog, op 1088, 40-char digest, uses salt): sha1("hedgehog" . salt . pass)
+    userdef: USER_HEDGEHOG (-m uhedgehog): suggested stable shared id = 56f3b40b7bb25f80.
+    userdef: 1 user-defined hash type(s) loaded from <dir>/userdef.txt
+
+- **`uses salt` MUST appear** for a salted expression. If it is missing, the
+  expression does not say what was meant.
+- **`op` differs between the two tools** (1088 against 1100) and shifts as
+  built-ins are added. Never key on it (R3). Key on the `id`.
+- **Suggested stable id:** a hash of the compiled expression. A `USER_*` found
+  file is interpretable only with its `userdef.txt`, so a content-derived `id`
+  is self-describing.
+
+### Step 4. Canary (R0)
+
+    $ echo alice@example.com > salts.txt
+    $ echo password123 | mdxfind -m uhedgehog -s salts.txt -f /dev/null -z stdin
+    USER_HEDGEHOGx01 9183deab30346c910f5d0b1cad532d0f91b78d44:alice@example.com:password123
+
+This must equal Step 1. Plant that line in the hash list.
+
+### Step 5. Search
+
+    $ mdxfind -m uhedgehog -F hashes.txt words.txt
+    hashes.txt: 3 hashes, 3 salts, 0 users loaded
+    -m uhedgehog: not on the GPU: it takes a salt or user, which user types do not have on the GPU yet; running on CPU.
+    USER_HEDGEHOGx01 9183deab30346c910f5d0b1cad532d0f91b78d44:alice@example.com:password123
+
+- **`-F`, not `-f`.** `-f` gives `0 hashes, 0 salts` and
+  `NOTHING was loaded from this file` (§2).
+- **GPU:** salted and user-slot types run on the CPU, and say so on the line
+  shown. For any user type, that status line is the authority on where it runs.
+- **Depth:** `-i 2` also tests x02, which is the expression applied again to
+  the HEX of the x01 result, with the SAME salt. Labelled `USER_HEDGEHOGx02`.
+  An expression using `emit()` is compared at x01 only.
+
+### Step 6. Verify
+
+    $ hashpipe -c < found.txt                     # each line under its own label
+    $ sed 's/^[^ ]* //' found.txt | hashpipe      # unlabelled: auto-detection includes user types
+    $ sed 's/^[^ ]* //' found.txt | hashpipe -m uhedgehog
+
+hashpipe emits the same `USER_HEDGEHOGx01` label as mdxfind, so `mdsplit` files
+both tools' output into one ledger.
+
+### Email-salt specifics
+
+| fact | consequence |
+|---|---|
+| The salt is hashed as the bytes given. `Alice@Example.com` gives a different digest from `alice@example.com` | if the site lowercased before hashing, either lowercase the salts or define a SECOND stanza (its own `id`) with `lower(salt)`. Verified: `sha1("hedgehog" . lower(salt) . pass)` on `Alice@Example.com` reproduces the lowercase digest |
+| `.` and `+` in a local part are ordinary salt bytes | `bob.smith+news@example.org` loads and solves unaltered |
+| A quoted local part may contain `:` | in the hash file the salt MUST be `$HEX[...]`, or the colon splits it and the type finds nothing, exit 0. mdxfind then finds it, but WRITES THE SALT BACK UNWRAPPED, colon and all |
+| hashpipe does not decode a `$HEX[]` salt for a USER type, and does not re-split a colon-bearing one | such a line goes to stderr under `-c`, auto and `-m u<id>` alike, though it is correct. Built-in salted types (e.g. SHA1SALTPASS) read back both forms. A DEFECT, open at the build in §10. Until fixed, check those lines one at a time with `hashpipe -X ... -s '<salt>'` |
+
+### Traps, by symptom
+
+| symptom | cause | check |
+|---|---|---|
+| `Unknown user-defined hash type uX (not found in $MDXFIND_CACHE/userdef.txt)`, exit 1 | `MDXFIND_CACHE` unset in that environment, `userdef.txt` in the wrong directory, or the `id` mistyped | `mdxfind -Y` |
+| `INVALID LABEL: USER_...` from `hashpipe -c`, exit 2 | hashpipe was run without `MDXFIND_CACHE`, so it knows no user types | `hashpipe -Y` |
+| unlabelled `USER_` pairs come back unresolved with no diagnostic | the same, without `-c` | `hashpipe -Y` |
+| the load line lacks `uses salt` | the expression does not reference `salt` | re-read the `hx =` line |
+| `stanza [X] (near line N): hx expression failed to compile` then `refusing to run.` | ONE bad stanza stops BOTH tools for EVERY type, including runs that select only a good one. Every error is listed in one pass | test each expression with `hashpipe -X` BEFORE adding it; fix or comment out the bad stanza |
+
+**Older documentation is out of date.** Three places still say user types are
+unsalted and password-only, or that hashpipe validates them with an empty salt:
+the User-Defined Types part of `hx.1`, the troff mdxfind manual's "v1 Scope",
+and the USER-DEFINED TYPES section of `man hashpipe`. The troff manual also
+says a bad stanza is skipped while the others still load; at the build in §10
+it stops the run. This section was verified at that build: `salt` loads,
+solves and verifies. `user` is accepted by the loader but was not exercised.
+
+**Not covered here:** the optional `form =` key, which declares a stored form
+where one field holds salt and digest together (e.g. `form = salt(8) . digest(32)`).
+It changes the label to one without `xNN`. It was not exercised for this
+section.
+
+---
+
+## 10. References
 
 Read the MAN PAGES, not `-h`/usage output. Usage text was incomplete for years
 (mdxfind documented 30 of 40 options, hashpipe 14 of 25); the man pages are the
@@ -405,7 +540,8 @@ work.
 
 Counts in this document were measured on `mdxfind` 1.581 and `hashpipe` 1.204.
 The `-X` recipes in §4, all of §6 and the encoding and `$HEX[]` rows of §7 were
-verified on `hashpipe` 1.249.
+verified on `hashpipe` 1.249. §9 was verified on `mdxfind` 1.704 and
+`hashpipe` 1.251, 2026-12-07.
 
 Type counts and selection sizes are build-dependent: re-measure them, do not
 carry them forward. The version string names the `hashpipe.c` revision only, so
