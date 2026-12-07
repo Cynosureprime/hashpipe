@@ -528,14 +528,14 @@ work.
 
 | for | read |
 |---|---|
-| cost-vs-yield of every technique | `contest/history/TIME-ALLOCATION.md` |
-| cheap moves that beat compute | `contest/history/CHALLENGE-HEURISTICS.md` |
-| every trap in §7, with its full case history | `contest/history/TOOLING-TRAPS.md` |
-| the verify-instead-of-crack model | `contest/history/PAIRED-VERIFICATION.md` |
-| what to do after the first hit | `contest/history/CORRELATION-DISCOVERY.md` |
-| encoding forensics, `$HEX[]`, per-corpus splits | `contest/history/WORD-PATTERNS.md` |
+| cost-vs-yield of every technique | `contest/history/TIME-ALLOCATION.md` (not-yet-published) |
+| cheap moves that beat compute | `contest/history/CHALLENGE-HEURISTICS.md` (not-yet-published) |
+| every trap in §7, with its full case history | `contest/history/TOOLING-TRAPS.md` (not-yet-published) |
+| the verify-instead-of-crack model | `contest/history/PAIRED-VERIFICATION.md` (not-yet-published) |
+| what to do after the first hit | `contest/history/CORRELATION-DISCOVERY.md` (not-yet-published) |
+| encoding forensics, `$HEX[]`, per-corpus splits | `contest/history/WORD-PATTERNS.md` (not-yet-published) |
 | the example-file construction (`e31`, `saltfull.txt`) | `docs/BENCHMARK.md` in the mdxfind distribution |
-| this tool's design decisions and their basis | `SPEC-hash-shape-filter.md` |
+| this tool's design decisions and their basis | `SPEC-hash-shape-filter.md` (not-yet-published) |
 | a human-readable introduction | `GUIDE-bertillon.md`, `WALKTHROUGH-2011-first-crack.md` |
 
 Counts in this document were measured on `mdxfind` 1.581 and `hashpipe` 1.204.
