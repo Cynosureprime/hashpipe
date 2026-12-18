@@ -17,11 +17,17 @@
  * hx expressions (-X, and userdef types) are run by the hx engine in
  * hx_compile.c, hx_vm.c and hx_func.c; convert() names a charset table as
  * family, family@producer or family@producer/edition. See hx(1).
+ *
+ * From ruleproc32.c hashpipe takes only the UTF-8 and UTF-7 conversions, not
+ * the rule engine.
  */
-static char *Version = "$Header: /Users/dlr/src/mdfind/RCS/hashpipe.c,v 1.253 2026/12/18 21:41:53 dlr Exp dlr $";
+static char *Version = "$Header: /Users/dlr/src/mdfind/RCS/hashpipe.c,v 1.254 2026/12/18 23:07:02 dlr Exp dlr $";
 
 /*
  * $Log: hashpipe.c,v $
+ * Revision 1.254  2026/12/18 23:07:02  dlr
+ * Release carrying ruleproc32.c 1.28, in which -8 e?C and ~e?C change case in Unicode; hashpipe uses only the UTF-32 conversions from that file, so no hashpipe behaviour changes. Header comment says so.
+ *
  * Revision 1.253  2026/12/18 21:41:53  dlr
  * Header comment: hx expressions run in the hx engine, and convert() names a charset table as family, family@producer or family@producer/edition. Built with hx_func.c 1.40, hx_vm.c 1.14, hx_compile.c 1.18, hx.c 1.12, userdef.c 1.18, ruleproc32.c 1.27: the producer charset tables, measured from libiconv, glibc, Citrus, ICU, Java, Python, PHP, PostgreSQL, Oracle, Solaris and Apple, with lenient decode and best fit per producer.
  *

@@ -1,6 +1,9 @@
-/* $Revision: 1.27 $
+/* $Revision: 1.28 $
  *
  * $Log: ruleproc32.c,v $
+ * Revision 1.28  2026/12/18 22:27:38  dlr
+ * -8 e?C and ~e?C case-map in Unicode (cp_upper/cp_lower, as E and e do), where they changed ASCII letters only: the device UTF-32 walker cased a non-ASCII letter, this engine did not, and the GPU replay then printed a plaintext that did not hash to the reported digest. e?C is john, as the byte engine runs it: the first character after a class member is uppercased, every later one lowercased; ~e?C lowercases every character and uppercases position 0 and each position after a member. Verified: gpu_u32_walker_hosttest DIFF=0 on 763,306 pairs (u32-ops, byte-ops, plain, HashMob._100, a per-verb set; UTF8test2 words plus mixed-case non-ASCII words); GTX 1080 OpenCL and Apple M1 Metal, every verb, MD5 and SHA1, byte and -8: every target found by the GPU, every output line verifies, -G none identical to -G force.
+ *
  * Revision 1.27  2026/12/18 17:51:42  dlr
  * Add the John and hashcat 8.1.0 rule AN"STR", RULE_OP_MANGLE_INSERT_STRING: insert STR at position N, or append it when N is z. The character after N is the delimiter and its next occurrence closes STR, so A2"xy", A2/xy/ and A2.xy. are one rule; \xHH is decoded first, so an escaped delimiter still closes it, as in hashcat. One operator rather than hashcat's chain of single inserts: byte engine RULE_OP_INSERT_STRING 0x8b, packed as op, position, length, STR, position 0xff for z; STR up to 255 bytes. N equal to the length appends and N beyond it is a no-op, as for i and as hashcat's per-byte inserts give. Under -8 it packs as the UTF-32 string primitives RULE32_OP_INSERT_STR, or RULE32_OP_APPEND_MULTI for z; an empty STR is a no-op. CPU only: no GPU walker knows 0x8b, so both GPU walkers send such a rule to the CPU. Two deliberate divergences from hashcat, both acceptances: no limit of 35 on the last position, which is an artefact of hashcat compiling to one insert per byte, and positions a-y, which every positional verb here accepts. Verified against hashcat 8.1.0 _old_apply_rule: 358 rules by 11 words, 2,519 of 2,519 pairs identical, 7 malformed rules refused by both, and 122 refusals that differ only by those two divergences; under -8, 567 of 567 against a codepoint model; 9,117,544 shipped rules by 6 words byte-identical to the previous build, in byte mode and under -8; ASan and UBSan clean in this code.
  *
@@ -2863,9 +2866,11 @@ int applyrule32(const uint32_t *rule, const uint32_t *in, int inlen,
                 for (i = 0; i < len; i++) {
                     uint32_t c = buf[i];
                     if (RULE_CLASS_MATCH_CP(cb, c)) { st = 0; continue; }
-                    if (st == 0) { st = 1;
-                        if (c >= 'a' && c <= 'z') buf[i] = c ^ 0x20; }
-                    else { if (c >= 'A' && c <= 'Z') buf[i] = c ^ 0x20; }
+                    /* Unicode case, as E and e use, and as the device
+                     * walker does: an ASCII-only test here left a non-ASCII
+                     * letter uncased, and the two engines disagreed. */
+                    if (st == 0) { st = 1; buf[i] = cp_upper(c, turkish, &amb); }
+                    else buf[i] = cp_lower(c, turkish, &amb);
                 }
                 break; }
 
@@ -2880,8 +2885,8 @@ int applyrule32(const uint32_t *rule, const uint32_t *in, int inlen,
                     uint32_t c = buf[i];
                     int this_up = up;
                     up = RULE_CLASS_MATCH_CP(cb, c) ? 1 : 0;
-                    if (c >= 'A' && c <= 'Z') { c ^= 0x20; buf[i] = c; }
-                    if (this_up && c >= 'a' && c <= 'z') buf[i] = c ^ 0x20;
+                    buf[i] = this_up ? cp_upper(c, turkish, &amb)
+                                     : cp_lower(c, turkish, &amb);
                 }
                 break; }
 
