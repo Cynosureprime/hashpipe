@@ -13,11 +13,18 @@
  * FATAL -- every bad stanza in the file is reported and then hashpipe exits 1,
  * rather than skipping it and verifying against fewer types than the file
  * declares. See userdef.c.
+ *
+ * hx expressions (-X, and userdef types) are run by the hx engine in
+ * hx_compile.c, hx_vm.c and hx_func.c; convert() names a charset table as
+ * family, family@producer or family@producer/edition. See hx(1).
  */
-static char *Version = "$Header: /Users/dlr/src/mdfind/RCS/hashpipe.c,v 1.252 2026/12/05 06:59:19 dlr Exp dlr $";
+static char *Version = "$Header: /Users/dlr/src/mdfind/RCS/hashpipe.c,v 1.253 2026/12/18 21:41:53 dlr Exp dlr $";
 
 /*
  * $Log: hashpipe.c,v $
+ * Revision 1.253  2026/12/18 21:41:53  dlr
+ * Header comment: hx expressions run in the hx engine, and convert() names a charset table as family, family@producer or family@producer/edition. Built with hx_func.c 1.40, hx_vm.c 1.14, hx_compile.c 1.18, hx.c 1.12, userdef.c 1.18, ruleproc32.c 1.27: the producer charset tables, measured from libiconv, glibc, Citrus, ICU, Java, Python, PHP, PostgreSQL, Oracle, Solaris and Apple, with lenient decode and best fit per producer.
+ *
  * Revision 1.252  2026/12/05 06:59:19  dlr
  * Verify functions and self-test vectors for e1066-e1070; Maphashcat table now included from shared maphashcat_data.h.
  *
