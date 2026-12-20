@@ -5,6 +5,8 @@
 # hashpipe
 
 > **Coming soon: [*Advanced Hash Cracking Techniques*](https://books2read.com/u/9xpwMJ)** -- worked examples of identifying and recovering real-world hashes with mdxfind, hashpipe and procrule.
+>
+> **Wydanie polskie:** [*Zaawansowane techniki łamania skrótów*](https://books2read.com/b/N1rv5x)
 
 Multi-threaded hash verification tool. Reads lines containing `hash:password` pairs (optionally with TYPE hints and salts), verifies them by computing the hash from the password, and outputs verified results in mdxfind stdout format. Unresolved lines go to stderr.
 
