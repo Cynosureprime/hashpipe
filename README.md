@@ -410,8 +410,10 @@ Apple, Adobe and others), the CJK charsets (Shift_JIS, EUC-JP, ISO-2022-JP, EUC-
 GB2312, GB 18030) with the WHATWG Encoding Standard's readings beside them, GSM 03.38
 and T.61.  Every table is built into hx, so no result depends on the platform or its C
 library.  Tokens select what happens to input the decoder cannot read (`keep`, `null`,
-`latin1`, `fffd`), to characters the target cannot write (`default`, `fail`), and
-whether Windows' best fit applies (`strict`, `bestfit`).
+`latin1`, `fffd`), to characters the target cannot write (`default`, `fail`, `ncr`), and
+whether Windows' best fit applies (`strict`, `bestfit`).  `ncr` writes such a character as
+a decimal numeric character reference, as a web form sends it:
+`convert(pass, "utf8", "cp28591", "ncr")` writes `€` as `&#8364;`.
 
 A conversion that cannot be carried out gives an empty result, never an error.
 Conversion is not repair: it changes how characters are written, not which characters

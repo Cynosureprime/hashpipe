@@ -16,15 +16,20 @@
  *
  * hx expressions (-X, and userdef types) are run by the hx engine in
  * hx_compile.c, hx_vm.c and hx_func.c; convert() names a charset table as
- * family, family@producer or family@producer/edition. See hx(1).
+ * family, family@producer or family@producer/edition, and its "ncr" token
+ * writes a character the table lacks as a numeric character reference, &#N;.
+ * See hx(1).
  *
  * From ruleproc32.c hashpipe takes only the UTF-8 and UTF-7 conversions, not
  * the rule engine.
  */
-static char *Version = "$Header: /Users/dlr/src/mdfind/RCS/hashpipe.c,v 1.254 2026/12/18 23:07:02 dlr Exp dlr $";
+static char *Version = "$Header: /Users/dlr/src/mdfind/RCS/hashpipe.c,v 1.255 2026/12/23 20:13:34 dlr Exp dlr $";
 
 /*
  * $Log: hashpipe.c,v $
+ * Revision 1.255  2026/12/23 20:13:34  dlr
+ * Built with hx_func.c 1.42 and hx_vm.h 1.28: convert() has the token "ncr", which writes a character the target table lacks as a decimal numeric character reference, &#N;, for -X and user-defined types. "ignore" keeps a base plus combining pair that the two-character Japanese tables can encode. Header comment describes the token.
+ *
  * Revision 1.254  2026/12/18 23:07:02  dlr
  * Release carrying ruleproc32.c 1.28, in which -8 e?C and ~e?C change case in Unicode; hashpipe uses only the UTF-32 conversions from that file, so no hashpipe behaviour changes. Header comment says so.
  *

@@ -2,8 +2,11 @@
 .\" NOTE: this is the man page for the hx COMMAND.  The hx LANGUAGE
 .\" specification is a separate mm-macro document of the same stem, kept in
 .\" a different directory.  Neither is derived from the other.
-.\" $Revision: 1.20 $
+.\" $Revision: 1.21 $
 .\" $Log: hx.1,v $
+.\" Revision 1.21  2026/12/23 20:13:34  dlr
+.\" hx: convert() token "ncr", numeric character references for the characters a table lacks.
+.\"
 .\" Revision 1.20  2026/12/15 07:39:48  dlr
 .\" hx: php is a measured producer (mbstring, 5.2.0 to 8.6.0), with its end-of-input rule; Appendix C regenerated with the PHP editions and the fingerprint over every dump.
 .\"
@@ -485,6 +488,21 @@ character, as Windows and the published tables do, unless
 .B \(dqfail\(dq
 is given; a producer's table writes only what the producer wrote, and its
 refusal is null.
+With
+.B \(dqncr\(dq
+it is written as a decimal numeric character reference,
+.BI &# N ;\fR,
+as a web form sends it:
+.B "convert(pass, \(dqutf8\(dq, \(dqcp28591\(dq, \(dqncr\(dq)"
+writes a euro sign as
+.BR &#8364; .
+.I N
+is the UTF-16 unit for a
+.BI cp NNN
+or
+.B @windows
+table, so a character above U+FFFF gives two references, and the code point
+for every other table.
 .BR emit ()
 with an empty label,
 .BR "emit(\fIx\fP, \(dq\(dq)" ,
