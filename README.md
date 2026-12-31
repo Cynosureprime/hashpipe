@@ -290,6 +290,8 @@ hashpipe tracks the most recently matched hash type as a "hot type" and a hot li
 
 When both the salt and password may contain colons (e.g., `hash:salt:with:colons:password:with:colons`), hashpipe scans backward through colon positions in the rest-of-line to try every possible salt/password boundary, right-to-left.  This ensures correct identification even when the password itself contains colons.
 
+Every boundary is tried at x01, skipping the slow types, before any iterated or slow check runs, so a line of colons resolves in about the time of any other.  Where two boundaries verify equally, as for a hash of salt and password joined directly, the line is reported at the first one that matches.
+
 ### $HEX[] Literal Password Retry
 
 When a password field contains a valid `$HEX[...]` encoding (e.g., `$HEX[41]`), hashpipe first decodes it and tries all hash types with the decoded value (`A`).  If nothing matches, hashpipe retries with the literal string `$HEX[41]` as the password — because some potfiles contain passwords that are literally the text `$HEX[...]` rather than hex-encoded binary.

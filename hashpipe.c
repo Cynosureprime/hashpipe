@@ -23,10 +23,13 @@
  * From ruleproc32.c hashpipe takes only the UTF-8 and UTF-7 conversions, not
  * the rule engine.
  */
-static char *Version = "$Header: /Users/dlr/src/mdfind/RCS/hashpipe.c,v 1.255 2026/12/23 20:13:34 dlr Exp dlr $";
+static char *Version = "$Header: /Users/dlr/src/mdfind/RCS/hashpipe.c,v 1.256 2026/12/31 16:28:54 dlr Exp dlr $";
 
 /*
  * $Log: hashpipe.c,v $
+ * Revision 1.256  2026/12/31 16:28:54  dlr
+ * Try every salt and password split at base depth before any slow pass, and walk user-defined types past x01 only on lines nothing else explains. Reported by Waffle: a file of MD5SALT lines whose salts and passwords are colons took 34 seconds without -m. A line with several colons ran the whole search, iterated passes and million-round types included, on each wrong split before trying the next. quick_splits now tries every split at x01 first, skipping types under AUTODETECT_RATE_MIN, and the full search follows only when none verifies. The no-salt reading is also no longer repeated for each later split; the first call has already tried it. Separately, since 1.248 every user-defined type of matching digest length was run to -i depth on every line, 1.4 ms a line with 28 types loaded; emit_user_matches now compares x01 on every line and x02 up to -i only when neither a built-in type nor x01 of a user type matched. -c is unchanged. Two visible effects: an ambiguous line may be reported at a different split that verifies equally, and a line that verifies as a built-in type is no longer also reported for a user type at x02 or deeper. Verified against 1.255: the reported file 34 s to 0.07 s with identical output, 20000 MD5SALT lines 11.8 s to 0.12 s with identical output, one line for each of 4078 corpus labels with no difference in the 4040 hashes compared, 28 user types at x01 to x04 identical bare, labelled and under -c, and hashpipe -T 1069 passed, 0 failed, 2 skipped.
+ *
  * Revision 1.255  2026/12/23 20:13:34  dlr
  * Built with hx_func.c 1.42 and hx_vm.h 1.28: convert() has the token "ncr", which writes a character the target table lacks as a decimal numeric character reference, &#N;, for -X and user-defined types. "ignore" keeps a base plus combining pair that the two-character Japanese tables can encode. Header comment describes the token.
  *
@@ -1411,6 +1414,7 @@ struct workspace {
      * hash_verify() compares the depth a verify function actually reached
      * against this and refuses a mismatch. Set once per item; 0 disables. */
     int expect_iter;
+    int quick;          /* verify_item: base-depth checks only, no slow passes */
     /* Benchmark rate for current type (set before calling verify) */
     long long cur_rate;
     /* Pre-allocated rhash contexts (avoid malloc/free per hash) */
@@ -30304,6 +30308,7 @@ static void verify_item(struct workitem *item, int *hot_type, int *hot_iter,
     /* Decode hex hash to binary */
     hashbytes = hex2bin(item->hashstr, item->hashlen, hashbin);
     if (hashbytes < 0) {
+        if (WS->quick) return;
         /* Non-hex hash, no hint — try all verify types (auto-detect) */
         const unsigned char *vpass;
         int vpasslen, v;
@@ -30519,6 +30524,7 @@ retry_with_fullpass:
         for (h = 0; h < *nhot; h++) {
             struct hashtype *ht = &Hashtypes[hot_list[h].type_idx];
             int hot_slen = hot_list[h].salt_len;
+            if (WS->quick && ht->rate < AUTODETECT_RATE_MIN) continue;
 
             /* Hot verify types (hex-format composite hashes like MACOSX) */
             if (ht->verify) {
@@ -31345,7 +31351,7 @@ retry_with_fullpass:
 
     /* --- Hard pass: iterate unsalted non-composed types 2..Maxiter --- */
     ncands = get_candidates_by_hashlen(hashbytes, 0, cands, MAX_CANDIDATES);
-    for (c = 0; c < ncands; c++) {
+    for (c = 0; c < ncands && !WS->quick; c++) {
         int uc, fullbytes;
 
         /* HTF_NTLM is NOT excluded: those types iterate like any other,
@@ -31418,6 +31424,7 @@ retry_with_fullpass:
             int csaltlen = 0;
             int bidx;
 
+            if (WS->quick && ccands[c]->rate < AUTODETECT_RATE_MIN) continue;
             fullbytes = ccands[c]->hashlen;
 
             /* Pass salt if the composed type is also salted */
@@ -31481,6 +31488,8 @@ retry_with_fullpass:
                 }
             }
 
+            if (WS->quick) continue;
+
             /* Iterate EACH registered base encoding, not just whichever x01 attempt
              * happened to run last.  This used to seed iterbuf from `computed`,
              * which after the checks above holds the compute_alt2 result, so for a
@@ -31532,6 +31541,8 @@ retry_with_fullpass:
             }
         }
     }
+
+    if (WS->quick) return;
 
     /* --- Hard pass: iterate salted types --- */
     /* Salt used only in initial computation, iterations are H(hex(prev)) */
@@ -31850,7 +31861,7 @@ try_fullpass:
  * so a hash that is both a built-in and a user type reports both.  Returns the
  * number of user-type matches emitted.
  */
-static int emit_user_matches(struct workitem *item, int *outpos);
+static int emit_user_matches(struct workitem *item, int *outpos, int deep);
 
 /*
  * Is `name` the display name of a loaded user-defined type?
@@ -32214,6 +32225,45 @@ static void update_batch_limit(int type_idx)
 
 /* ---- Worker thread ---- */
 
+/*
+ * A line whose rest holds a colon can be read several ways. Try every reading
+ * at base depth before verify_item spends its iterated and slow-type passes on
+ * a wrong one: those cost up to a second per reading.
+ * Same order as the full search: as parsed, no salt, then right to left.
+ */
+static void quick_splits(struct workitem *item, int *hot_type, int *hot_iter,
+                         struct hot_entry *hot_list, int *nhot)
+{
+    char *o_salt = item->salt, *o_password = item->password;
+    int o_saltlen = item->saltlen, o_passlen = item->passlen;
+    char *rp = (char *)item->rest;
+    int rlen = item->restlen, j, n = 0;
+
+    item->verified = 0;
+    if (CheckLabel || ModeGiven || item->hint || !rp || rlen <= 0 ||
+        !memchr(rp, ':', rlen))
+        return;
+    WS->quick = 1;
+    verify_item(item, hot_type, hot_iter, hot_list, nhot);
+    if (!item->verified) {
+        item->salt = NULL; item->saltlen = 0;
+        item->password = rp; item->passlen = rlen;
+        verify_item(item, hot_type, hot_iter, hot_list, nhot);
+    }
+    for (j = rlen - 1; j >= 0 && n < 256 && !item->verified; j--) {
+        if (rp[j] != ':') continue;
+        n++;
+        item->salt = rp; item->saltlen = j;
+        item->password = rp + j + 1; item->passlen = rlen - j - 1;
+        verify_item(item, hot_type, hot_iter, hot_list, nhot);
+    }
+    WS->quick = 0;
+    if (!item->verified) {
+        item->salt = o_salt; item->saltlen = o_saltlen;
+        item->password = o_password; item->passlen = o_passlen;
+    }
+}
+
 static void worker(void *dummy)
 {
     struct batch *b;
@@ -32223,6 +32273,8 @@ static void worker(void *dummy)
     int nhot;
     int hard[BATCH_SIZE];
     int umatched[BATCH_SIZE];   /* per-item: user-defined-type matches emitted; suppresses the stderr pass-through */
+    char *uhash[BATCH_SIZE];    /* hash field as parsed; verify_item may re-cut it */
+    int uhashlen[BATCH_SIZE];
     int nhard;
 
     (void)dummy;
@@ -32259,9 +32311,12 @@ static void worker(void *dummy)
              * built-in result.  No-op (single count check) when no user
              * types are loaded.
              */
-            umatched[i] = emit_user_matches(&b->items[i], &outpos);
+            uhash[i] = b->items[i].hashstr; uhashlen[i] = b->items[i].hashlen;
+            umatched[i] = emit_user_matches(&b->items[i], &outpos, 0);
 
-            verify_item(&b->items[i], &hot_type, &hot_iter, hot_list, &nhot);
+            quick_splits(&b->items[i], &hot_type, &hot_iter, hot_list, &nhot);
+            if (!b->items[i].verified)
+                verify_item(&b->items[i], &hot_type, &hot_iter, hot_list, &nhot);
 
             if (b->items[i].verified) {
                 atomic_fetch_add(&StatSolved[b->items[i].match_type - Hashtypes], 1);
@@ -32320,6 +32375,10 @@ static void worker(void *dummy)
                     }
                 }
                 /* Unresolved → stderr (unless a user-defined type already matched) */
+                if (!umatched[i] && !CheckLabel) {
+                    b->items[i].hashstr = uhash[i]; b->items[i].hashlen = uhashlen[i];
+                    umatched[i] = emit_user_matches(&b->items[i], &outpos, 1);
+                }
                 if (!umatched[i]) {
                     int elen = b->items[i].linelen;
                     possess(ErrLock);
@@ -32351,6 +32410,8 @@ static void worker(void *dummy)
                 const char *rp = item->rest;
                 int rlen = item->restlen;
                 int found = 0;
+
+                item->fullpass = NULL;  /* already tried by the first call */
 
                 /* Build array of colon positions in rest, right-to-left */
                 const char *colpos[256];
@@ -32464,6 +32525,10 @@ static void worker(void *dummy)
             }
 
             /* Unresolved → stderr (original line), unless a user-defined type matched */
+            if (!umatched[hard[i]] && !CheckLabel) {
+                item->hashstr = uhash[hard[i]]; item->hashlen = uhashlen[hard[i]];
+                umatched[hard[i]] = emit_user_matches(item, &outpos, 1);
+            }
             if (!umatched[hard[i]]) {
                 int elen = item->linelen;
                 possess(ErrLock);
@@ -34451,7 +34516,13 @@ static int user_is_preferred(int idx)
     return 0;
 }
 
-static int emit_user_matches(struct workitem *item, int *outpos)
+/*
+ * deep 0 compares x01 only, on every line. deep 1 compares x02 up to -i, and the
+ * worker asks for it only when nothing else explained the line: walking every
+ * user type to x128 on lines a built-in had already answered cost 1.4 ms a line.
+ * -c names the depth, so there deep 0 covers them all.
+ */
+static int emit_user_matches(struct workitem *item, int *outpos, int deep)
 {
     int nuser = userdef_count();
     const char *fdig, *fsalt;   /* digest and salt located by a stored form */
@@ -34676,13 +34747,14 @@ static int emit_user_matches(struct workitem *item, int *outpos)
         eq = 0;
         { const char *ip = (const char *)vcand;
           int il = vcandlen, want = CheckLabel ? item->hint_iter : 0;
-          int maxx = ut->prog->has_emit ? 1 : Maxiter;
+          int maxx = (ut->prog->has_emit || (!deep && !CheckLabel)) ? 1 : Maxiter;
+          if (deep && maxx < 2) continue;
           for (uiter = 1; uiter <= maxx && !eq; uiter++) {
             int ne, ei;
             r = hx_vm_run(&UserVMs[u], ip, il,
                           vsalt, vsaltlen, "", 0, "", 0, "", 0);
             ne = ut->prog->has_emit ? UserVMs[u].emits.n : 1;
-            if (!want || want == uiter) {
+            if (want ? want == uiter : uiter > deep) {
               for (ei = 0; ei < ne && !eq; ei++) {
                 hx_val rv = ut->prog->has_emit ? UserVMs[u].emits.v[ei] : r;
                 if (!rv.data || rv.len != fdiglen) continue;
