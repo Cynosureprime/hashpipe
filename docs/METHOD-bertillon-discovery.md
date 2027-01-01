@@ -259,7 +259,7 @@ to stderr. **The two streams are the result.**
 | `-s file` | **DUAL USE, no diagnostic**: statistics filename in a normal run, the hx salt value in `-X`/`-F` expression mode. Not both. |
 | `-T` / `-G` | self-tests over every registered type. Run FIRST after any build. |
 | `-N` | type table as TSV: index, name, hashcat modes, flag letters, self-test vector. |
-| `-X expr` | evaluate an hx expression for each input line. Every hash type is available as a function here; standalone `hx` has only the core built-ins, so a catalog expression using one (`lm()`) fails there with `unknown function`. |
+| `-X expr` | evaluate an hx expression for each input line. The hash functions are those mdxfind and mdindex have; a hash type's name is not one, so write `md5(sha1(pass))`, not `md5sha1(pass)`. Standalone `hx` has only the core built-ins, so a catalog expression using another (`lm()`) fails there with `unknown function`. |
 
 **`-X` is a list converter.** `emit(x, "")` writes the value alone: no tab,
 no label, `$HEX[]` when it is not printable. One line comes out for each line

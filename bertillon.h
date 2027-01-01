@@ -2,6 +2,9 @@
  * bertillon.h -- hash shape measurement, reached through argv[0] from hashpipe.
  *
  * $Log: bertillon.h,v $
+ * Revision 1.32  2027/01/01 21:31:14  dlr
+ * Given a plaintext, try the user-defined types as well.
+ *
  * Revision 1.31  2026/11/27 20:23:22  dlr
  * bertillon decodes a $HEX[] plaintext and a $HEX[] salt as hashpipe does. In hash:plaintext and hash:salt:plaintext the plaintext field is decoded with decode_hex_password, so a password that is not printable is answered outright; a $HEX[] salt given as the separate operand of a compute type is decoded too, while the stored form keeps the salt as written for hash_verify to decode for a verify type. A malformed wrapper stays literal text. A $HEX[] hash field is not decoded, as in hashpipe. Verified: md5 of password with the plaintext as $HEX[70617373776f7264] solves as e1; $HEX[e9] solves as e1 and e335; $HEX[] solves as the empty password; bcrypt with $HEX[552a55] solves as e450; a malformed wrapper and a wrong plaintext stay unsolved; hash:$HEX[6162]:password finds MD5PASSSALT as well as POSTGRESQL; hashpipe -T 1064 passed, 0 failed.
  *
@@ -1921,6 +1924,44 @@ static int bert_gate_reading(const char *whole, const char *stored,
 
 
 /*
+ * The user-defined types, tried by the matcher hashpipe itself uses. It reads
+ * the salt, the user and a declared stored form out of the line, so this takes
+ * the whole line and runs once, not once per reading. x01 first, and the
+ * deeper iterations only when that finds nothing, as hashpipe does.
+ */
+static void bert_user_report(const struct userdef_type *ut, int iter)
+{
+    printf("VERIFIED\tu%s\t%s\tx%02d\n", ut->idstr, ut->dispname, iter);
+    fflush(stdout);
+}
+
+static int bert_gate_user(const char *line)
+{
+    const char *c = strchr(line, ':');
+    struct workspace *ws;
+    struct workitem it;
+    int hits, outpos = 0;
+
+    if (!c || !userdef_count()) return 0;
+    ws = (struct workspace *)calloc(1, sizeof(*ws));
+    if (!ws) { perror("bertillon: calloc"); exit(1); }
+    ws_init_rhash(ws);
+    WS = ws;
+    memset(&it, 0, sizeof(it));
+    it.hashstr = (char *)line;  it.hashlen = (int)(c - line);
+    it.rest = (char *)c + 1;    it.restlen = (int)strlen(c + 1);
+    it.label_user = -1;
+    User_match_report = bert_user_report;
+    hits = emit_user_matches(&it, &outpos, 0);
+    if (!hits) hits = emit_user_matches(&it, &outpos, 1);
+    User_match_report = NULL;
+    WS = NULL;
+    ws_free_rhash(ws);
+    free(ws);
+    return hits;
+}
+
+/*
  * A FILE names a list, not a hash. Without this check "bertillon list165.orig"
  * reduced the PATH -- a 17-character non-hex string -- and returned 17 types
  * with perfect confidence, having never opened the file.
@@ -2071,6 +2112,8 @@ static void bert_reduce_target(const char *line, const char *prefix, int emit)
         const unsigned char *pv = bert_unhex_field(c1 + 1, (int)strlen(c1 + 1), &pl, &ph);
         int hits = bert_gate_reading(line, hash, hash, pv, pl, NULL, 0, 0, &tried);
         free(ph);
+        hits  += bert_gate_user(line);
+        tried += userdef_count();
         if (hits) {
             fprintf(stderr, "\nbertillon: SOLVED as hash:plaintext -- %d type(s) "
                             "verified of %d tried.\n", hits, tried);
@@ -2138,6 +2181,8 @@ static void bert_reduce_target(const char *line, const char *prefix, int emit)
             sv = bert_unhex_field(salt, (int)sl, &svl, &sh);
             hits = bert_gate_reading(line, sf, hash, pv, pl, sv, svl, 1, &tried);
             free(ph); free(sh);
+            hits  += bert_gate_user(line);
+            tried += userdef_count();
         }
         if (hits) {
             fprintf(stderr, "\nbertillon: SOLVED -- %d type(s) verified of %d tried. "
@@ -2575,9 +2620,10 @@ static void bert_usage(FILE *fp)
 "  search path. A tool that silently reads an unexpected file changes behaviour\n"
 "  invisibly.\n"
 "\n"
-"  Types from your own userdef.txt are not listed: they depend on your setup,\n"
-"  not on this build. --include-userdef adds them, with their measured\n"
-"  columns left blank.\n"
+"  Types from your own userdef.txt are tried when a value carries its\n"
+"  plaintext. They are not in the lists or the table, because they depend on\n"
+"  your setup and not on this build. --include-userdef adds them to the table,\n"
+"  with their measured columns left blank.\n"
 "\n"
 "  Reached as `bertillon` (a symlink to hashpipe) or as `hashpipe -Z ...`.\n");
 }

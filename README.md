@@ -376,8 +376,8 @@ is what feeds the next round under iteration, so `md5_uc^N` chains uppercase hex
 
 All hashpipe hash types are automatically available as hx functions (lowercase names).  In addition, hx provides:
 
-- **Crypt-family**: `md5crypt()`, `apr1()`, `sha256crypt()`, `sha512crypt()`, `sm3crypt()`, `gost12_512crypt()`, `descrypt()`, `phpass()`
-- **KDFs**: `pbkdf2_sha1/sha256/sha512/md5()`, `pbkdf1_sha1()`, `bcrypt()`, `yescrypt()`, `scrypt()`, `argon2id/i/d()`, `pomelo()`
+- **Crypt-family**: `md5crypt()`, `apr1()`, `sha256crypt()`, `sha512crypt()`, `sm3crypt()`, `gost12_256crypt()`, `gost12_512crypt()`, `gost94crypt()`, `sha1crypt()`, `sunmd5()`, `descrypt()`, `bsdicrypt()`, `phpass()`
+- **KDFs**: `pbkdf2_sha1/sha256/sha512/md5()`, `pbkdf1_sha1()`, `bcrypt()`, `yescrypt()`, `gost_yescrypt()`, `scrypt()`, `argon2id/i/d()`, `pomelo()`
 - **Kerberos**: `rc4_hmac_md5()`, `aes128_cts_hmac_sha1()`, `aes256_cts_hmac_sha1()`
 - **Ciphers**: `des()`, `des_block()`, `des3()`, `aes_ecb_encrypt()`, `aes_cbc_encrypt/decrypt()`, `aes_unwrap()`
 - **String transforms**: `hex()`, `upper()`, `lower()`, `rev()`, `bswap32()`, `rotate()`, `cut()`, `pad()`, `trunc()`, `cap()`, `rot13()`

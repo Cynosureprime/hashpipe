@@ -126,7 +126,9 @@ myprogress.o: myprogress.c
 crypt-des.o: crypt-des.c
 	$(CC) $(CFLAGS) -c crypt-des.c
 
-hashpipe.o: hashpipe.c bertillon.h
+# hx_types.h holds the hx functions hashpipe, mdxfind and mdindex share. One
+# source file per program includes it, and make does not follow includes.
+hashpipe.o: hashpipe.c bertillon.h hx_types.h hx_vm.h
 	$(CC) $(CFLAGS) -c hashpipe.c
 
 # user-defined hash type loader (hx-based).  Built without

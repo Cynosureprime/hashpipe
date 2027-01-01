@@ -23,10 +23,13 @@
  * From ruleproc32.c hashpipe takes only the UTF-8 and UTF-7 conversions, not
  * the rule engine.
  */
-static char *Version = "$Header: /Users/dlr/src/mdfind/RCS/hashpipe.c,v 1.256 2026/12/31 16:28:54 dlr Exp dlr $";
+static char *Version = "$Header: /Users/dlr/src/mdfind/RCS/hashpipe.c,v 1.257 2027/01/01 21:31:13 dlr Exp dlr $";
 
 /*
  * $Log: hashpipe.c,v $
+ * Revision 1.257  2027/01/01 21:31:13  dlr
+ * Register hx functions from hx_types.h, shared with mdxfind and mdindex. A composite type name such as md5sha1 is no longer a function under -X and -F; write md5(sha1(pass)). User types get the username of a hash:salt:user:pass line, and $HEX[] salts and users are decoded. Self-test 1069 passed.
+ *
  * Revision 1.256  2026/12/31 16:28:54  dlr
  * Try every salt and password split at base depth before any slow pass, and walk user-defined types past x01 only on lines nothing else explains. Reported by Waffle: a file of MD5SALT lines whose salts and passwords are colons took 34 seconds without -m. A line with several colons ran the whole search, iterated passes and million-round types included, on each wrong split before trying the next. quick_splits now tries every split at x01 first, skipping types under AUTODETECT_RATE_MIN, and the full search follows only when none verifies. The no-salt reading is also no longer repeated for each later split; the first call has already tried it. Separately, since 1.248 every user-defined type of matching digest length was run to -i depth on every line, 1.4 ms a line with 28 types loaded; emit_user_matches now compares x01 on every line and x02 up to -i only when neither a built-in type nor x01 of a user type matched. -c is unchanged. Two visible effects: an ambiguous line may be reported at a different split that verifies equally, and a line that verifies as a built-in type is no longer also reported for a user type at x02 or deeper. Verified against 1.255: the reported file 34 s to 0.07 s with identical output, 20000 MD5SALT lines 11.8 s to 0.12 s with identical output, one line for each of 4078 corpus labels with no difference in the 4040 hashes compared, 28 user types at x01 to x04 identical bare, labelled and under -c, and hashpipe -T 1069 passed, 0 failed, 2 skipped.
  *
@@ -988,49 +991,8 @@ int getentropy(void *buf, size_t buflen)
 #ifndef OPENSSL_NO_MDC2
 #include <openssl/mdc2.h>
 #else
-/* MDC2 fallback for builds where OpenSSL disables MDC2 (e.g. Ubuntu no-mdc2).
- * Based on OpenSSL 1.0.1e crypto/mdc2/mdc2dgst.c (Eric Young).
- * Suggested by @0xVavaldi (GitHub PR #1). */
-#define MDC2_BLOCK		8
-#define MDC2_DIGEST_LENGTH	16
-static void mdc2_body_blk(unsigned char h[8], unsigned char hh[8],
-			   const unsigned char blk[8])
-{
-	DES_key_schedule ks;
-	unsigned char out1[8], out2[8];
-	int j;
-	h[0] = (h[0] & 0x9f) | 0x40;
-	hh[0] = (hh[0] & 0x9f) | 0x20;
-	DES_set_odd_parity((DES_cblock *)h);
-	DES_set_key_unchecked((DES_cblock *)h, &ks);
-	DES_ecb_encrypt((const_DES_cblock *)blk, (DES_cblock *)out1, &ks, DES_ENCRYPT);
-	DES_set_odd_parity((DES_cblock *)hh);
-	DES_set_key_unchecked((DES_cblock *)hh, &ks);
-	DES_ecb_encrypt((const_DES_cblock *)blk, (DES_cblock *)out2, &ks, DES_ENCRYPT);
-	for (j = 0; j < 8; j++) { out1[j] ^= blk[j]; out2[j] ^= blk[j]; }
-	memcpy(h, out1, 4); memcpy(h + 4, out2 + 4, 4);
-	memcpy(hh, out2, 4); memcpy(hh + 4, out1 + 4, 4);
-}
-static unsigned char *MDC2(const unsigned char *d, size_t n, unsigned char *md)
-{
-	unsigned char h[8], hh[8], block[8];
-	size_t i;
-	unsigned int num;
-	memset(h, 0x52, 8);
-	memset(hh, 0x25, 8);
-	for (i = 0; i + 8 <= n; i += 8)
-		mdc2_body_blk(h, hh, d + i);
-	num = n - i;
-	/* Final (pad_type=1): process partial block zero-padded */
-	if (num > 0) {
-		memset(block, 0, 8);
-		memcpy(block, d + i, num);
-		mdc2_body_blk(h, hh, block);
-	}
-	memcpy(md, h, 8);
-	memcpy(md + 8, hh, 8);
-	return md;
-}
+/* builds where OpenSSL has no MDC2 (e.g. Ubuntu no-mdc2) use the shared one */
+#define MDC2 hxp_mdc2_raw
 #endif
 #include "yescrypt/yescrypt.h"
 #include "argon2/argon2.h"
@@ -1124,185 +1086,9 @@ static void hp_rc4(hp_rc4_key *k, size_t len, const unsigned char *in, unsigned 
     k->i = i; k->j = j;
 }
 
-/* ---- MurmurHash64A (inline, from mdxfind.c) ---- */
-
-static uint64_t murmur64a(const void *key, int len, uint64_t seed) {
-    const uint64_t m = 0xc6a4a7935bd1e995ULL;
-    const int r = 47;
-    uint64_t h = seed ^ ((uint64_t)len * m);
-    const uint64_t *data = (const uint64_t *)key;
-    const uint64_t *end = data + (len / 8);
-    while (data != end) {
-        uint64_t k;
-        memcpy(&k, data++, 8);
-        k *= m; k ^= k >> r; k *= m;
-        h ^= k; h *= m;
-    }
-    { const uint8_t *data2 = (const uint8_t *)data;
-      switch (len & 7) {
-        case 7: h ^= (uint64_t)data2[6] << 48; /* fall through */
-        case 6: h ^= (uint64_t)data2[5] << 40; /* fall through */
-        case 5: h ^= (uint64_t)data2[4] << 32; /* fall through */
-        case 4: h ^= (uint64_t)data2[3] << 24; /* fall through */
-        case 3: h ^= (uint64_t)data2[2] << 16; /* fall through */
-        case 2: h ^= (uint64_t)data2[1] << 8;  /* fall through */
-        case 1: h ^= (uint64_t)data2[0]; h *= m;
-      }
-    }
-    h ^= h >> r; h *= m; h ^= h >> r;
-    return h;
-}
-
-/* ---- BLAKE2S-256 (RFC 7693, inline from mdxfind.c) ---- */
-
-static const uint32_t blake2s_IV[8] = {
-    0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A,
-    0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19
-};
-static const uint8_t blake2s_sigma[10][16] = {
-    { 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 },
-    { 14,10,4,8,9,15,13,6,1,12,0,2,11,7,5,3 },
-    { 11,8,12,0,5,2,15,13,10,14,3,6,7,1,9,4 },
-    { 7,9,3,1,13,12,11,14,2,6,5,10,4,0,15,8 },
-    { 9,0,5,7,2,4,10,15,14,1,11,12,6,8,3,13 },
-    { 2,12,6,10,0,11,8,3,4,13,7,5,15,14,1,9 },
-    { 12,5,1,15,14,13,4,10,0,7,6,3,9,2,8,11 },
-    { 13,11,7,14,12,1,3,9,5,0,15,4,8,6,2,10 },
-    { 6,15,14,9,11,3,0,8,12,2,13,7,1,4,10,5 },
-    { 10,2,8,4,7,6,1,5,15,11,9,14,3,12,13,0 }
-};
-#define B2S_G(a,b,c,d,x,y) do { \
-    v[a]+=v[b]+(x); v[d]=((v[d]^v[a])>>16)|((v[d]^v[a])<<16); \
-    v[c]+=v[d]; v[b]=((v[b]^v[c])>>12)|((v[b]^v[c])<<20); \
-    v[a]+=v[b]+(y); v[d]=((v[d]^v[a])>>8)|((v[d]^v[a])<<24); \
-    v[c]+=v[d]; v[b]=((v[b]^v[c])>>7)|((v[b]^v[c])<<25); \
-} while(0)
-
-static void blake2s_compress(uint32_t h[8], const uint8_t block[64], uint64_t counter, int last) {
-    uint32_t v[16], m[16];
-    int i;
-    for (i = 0; i < 8; i++) { v[i] = h[i]; v[i+8] = blake2s_IV[i]; }
-    v[12] ^= (uint32_t)counter;
-    v[13] ^= (uint32_t)(counter >> 32);
-    if (last) v[14] = ~v[14];
-    for (i = 0; i < 16; i++) memcpy(&m[i], block + i*4, 4);
-    for (i = 0; i < 10; i++) {
-        const uint8_t *s = blake2s_sigma[i];
-        B2S_G(0,4, 8,12,m[s[ 0]],m[s[ 1]]); B2S_G(1,5, 9,13,m[s[ 2]],m[s[ 3]]);
-        B2S_G(2,6,10,14,m[s[ 4]],m[s[ 5]]); B2S_G(3,7,11,15,m[s[ 6]],m[s[ 7]]);
-        B2S_G(0,5,10,15,m[s[ 8]],m[s[ 9]]); B2S_G(1,6,11,12,m[s[10]],m[s[11]]);
-        B2S_G(2,7, 8,13,m[s[12]],m[s[13]]); B2S_G(3,4, 9,14,m[s[14]],m[s[15]]);
-    }
-    for (i = 0; i < 8; i++) h[i] ^= v[i] ^ v[i+8];
-}
-
-static void blake2s(void *out, int outlen, const void *in, int inlen, const void *key, int keylen) {
-    uint32_t h[8];
-    uint8_t buf[64];
-    uint64_t counter = 0;
-    int pos = 0, i;
-    for (i = 0; i < 8; i++) h[i] = blake2s_IV[i];
-    h[0] ^= 0x01010000 ^ (keylen << 8) ^ outlen;
-    if (keylen > 0) {
-        memset(buf, 0, 64);
-        memcpy(buf, key, keylen);
-        counter += 64;
-        if (inlen == 0) { blake2s_compress(h, buf, counter, 1); goto b2s_done; }
-        blake2s_compress(h, buf, counter, 0);
-    }
-    { const uint8_t *p = (const uint8_t *)in;
-      while (inlen > 0) {
-        if (pos == 64) { counter += 64; blake2s_compress(h, buf, counter, 0); pos = 0; }
-        { int take = 64 - pos; if (take > inlen) take = inlen;
-          memcpy(buf + pos, p, take); pos += take; p += take; inlen -= take;
-        }
-      }
-    }
-    counter += pos;
-    memset(buf + pos, 0, 64 - pos);
-    blake2s_compress(h, buf, counter, 1);
-b2s_done:
-    memcpy(out, h, outlen);
-}
-
-/* ---- BLAKE2b (RFC 7693, inline from mdxfind.c) ---- */
-
-static const uint64_t blake2b_IV[8] = {
-    0x6A09E667F3BCC908ULL, 0xBB67AE8584CAA73BULL,
-    0x3C6EF372FE94F82BULL, 0xA54FF53A5F1D36F1ULL,
-    0x510E527FADE682D1ULL, 0x9B05688C2B3E6C1FULL,
-    0x1F83D9ABFB41BD6BULL, 0x5BE0CD19137E2179ULL
-};
-static const uint8_t b2b_sigma[12][16] = {
-    {  0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15 },
-    { 14, 10,  4,  8,  9, 15, 13,  6,  1, 12,  0,  2, 11,  7,  5,  3 },
-    { 11,  8, 12,  0,  5,  2, 15, 13, 10, 14,  3,  6,  7,  1,  9,  4 },
-    {  7,  9,  3,  1, 13, 12, 11, 14,  2,  6,  5, 10,  4,  0, 15,  8 },
-    {  9,  0,  5,  7,  2,  4, 10, 15, 14,  1, 11, 12,  6,  8,  3, 13 },
-    {  2, 12,  6, 10,  0, 11,  8,  3,  4, 13,  7,  5, 15, 14,  1,  9 },
-    { 12,  5,  1, 15, 14, 13,  4, 10,  0,  7,  6,  3,  9,  2,  8, 11 },
-    { 13, 11,  7, 14, 12,  1,  3,  9,  5,  0, 15,  4,  8,  6,  2, 10 },
-    {  6, 15, 14,  9, 11,  3,  0,  8, 12,  2, 13,  7,  1,  4, 10,  5 },
-    { 10,  2,  8,  4,  7,  6,  1,  5, 15, 11,  9, 14,  3, 12, 13,  0 },
-    {  0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15 },
-    { 14, 10,  4,  8,  9, 15, 13,  6,  1, 12,  0,  2, 11,  7,  5,  3 }
-};
-
-#define B2B_G(r, i, a, b, c, d) do { \
-    a += b + m[b2b_sigma[r][2*i+0]]; d = ((d^a)>>32)|((d^a)<<32); \
-    c += d; b = ((b^c)>>24)|((b^c)<<40); \
-    a += b + m[b2b_sigma[r][2*i+1]]; d = ((d^a)>>16)|((d^a)<<48); \
-    c += d; b = ((b^c)>>63)|((b^c)<<1); \
-} while(0)
-
-static void blake2b_compress(uint64_t h[8], const uint8_t *block,
-                             uint64_t t0, uint64_t t1, int last) {
-    uint64_t m[16], v[16];
-    int i;
-    for (i = 0; i < 16; i++) memcpy(&m[i], block + i * 8, 8);
-    for (i = 0; i < 8; i++) v[i] = h[i];
-    v[ 8] = blake2b_IV[0]; v[ 9] = blake2b_IV[1];
-    v[10] = blake2b_IV[2]; v[11] = blake2b_IV[3];
-    v[12] = blake2b_IV[4] ^ t0; v[13] = blake2b_IV[5] ^ t1;
-    v[14] = last ? ~blake2b_IV[6] : blake2b_IV[6]; v[15] = blake2b_IV[7];
-    for (i = 0; i < 12; i++) {
-        B2B_G(i, 0, v[0], v[4], v[ 8], v[12]);
-        B2B_G(i, 1, v[1], v[5], v[ 9], v[13]);
-        B2B_G(i, 2, v[2], v[6], v[10], v[14]);
-        B2B_G(i, 3, v[3], v[7], v[11], v[15]);
-        B2B_G(i, 4, v[0], v[5], v[10], v[15]);
-        B2B_G(i, 5, v[1], v[6], v[11], v[12]);
-        B2B_G(i, 6, v[2], v[7], v[ 8], v[13]);
-        B2B_G(i, 7, v[3], v[4], v[ 9], v[14]);
-    }
-    for (i = 0; i < 8; i++) h[i] ^= v[i] ^ v[i + 8];
-}
-
-static void blake2b_hash(unsigned char *out, size_t outlen,
-                         const void *in, size_t inlen) {
-    uint64_t h[8], counter = 0;
-    uint8_t buf[128];
-    size_t pos = 0;
-    const uint8_t *pin = (const uint8_t *)in;
-    int i;
-    for (i = 0; i < 8; i++) h[i] = blake2b_IV[i];
-    h[0] ^= 0x01010000 ^ (uint64_t)outlen;
-    while (inlen > 0) {
-        size_t take = 128 - pos;
-        if (take > inlen) take = inlen;
-        memcpy(buf + pos, pin, take);
-        pos += take; pin += take; inlen -= take;
-        if (pos == 128 && inlen > 0) {
-            counter += 128;
-            blake2b_compress(h, buf, counter, 0, 0);
-            pos = 0;
-        }
-    }
-    counter += pos;
-    memset(buf + pos, 0, 128 - pos);
-    blake2b_compress(h, buf, counter, 0, 1);
-    memcpy(out, h, outlen);
-}
+/* The hash functions hx names, shared with mdxfind and mdindex; also the
+ * MurmurHash64A, BLAKE2, SM3 and POMELO code this file calls directly. */
+#include "hx_types.h"
 
 /* ---- Constants ---- */
 
@@ -2615,257 +2401,6 @@ static void compute_hmac_streebog512_kpass(const unsigned char *pass, int passle
     reverse_bytes(inner, 64);
     for (ki = 0; ki < 64; ki++) kpad[ki] ^= 0x36 ^ 0x5c;
     streebog_init(&stx, 64); streebog_update(&stx, kpad, 64); streebog_update(&stx, inner, 64); streebog_final(dest, &stx);
-}
-
-/* ================================================================
- * POMELO v2 (PHC submission by Hongjun Wu)
- * Portable implementation: SSE2, NEON, Altivec/VSX, scalar fallback.
- * Extracted from pom.c (Waffle, 2026).
- * ================================================================ */
-
-#if defined(__SSE2__) || (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_AMD64)))
-  #define POM_SSE2 1
-  #include <emmintrin.h>
-  typedef __m128i pom128_t;
-  #define POM_ADD(x, y)       _mm_add_epi64((x), (y))
-  #define POM_XOR(x, y)       _mm_xor_si128((x), (y))
-  #define POM_OR(x, y)        _mm_or_si128((x), (y))
-  #define POM_SHL64(x, n)     _mm_slli_epi64((x), (n))
-  #define POM_SHR64(x, n)     _mm_srli_epi64((x), (n))
-  #define POM_BYTEL8(x)       _mm_slli_si128((x), 8)
-  #define POM_BYTER8(x)       _mm_srli_si128((x), 8)
-  #define POM_ZERO()          _mm_setzero_si128()
-  static inline unsigned long long pom_getlo64(__m128i x) {
-    return (unsigned long long)_mm_cvtsi128_si64(x);
-  }
-  #define POM_GETLO64(x)      pom_getlo64(x)
-#elif defined(__ARM_NEON) || defined(__ARM_NEON__)
-  #define POM_NEON 1
-  #include <arm_neon.h>
-  typedef uint64x2_t pom128_t;
-  #define POM_ADD(x, y)       vaddq_u64((x), (y))
-  #define POM_XOR(x, y)       veorq_u64((x), (y))
-  #define POM_OR(x, y)        vorrq_u64((x), (y))
-  #define POM_SHL64(x, n)     vshlq_n_u64((x), (n))
-  #define POM_SHR64(x, n)     vshrq_n_u64((x), (n))
-  static inline pom128_t pom_bytel8(pom128_t x) {
-    return vextq_u64(vdupq_n_u64(0), x, 1);
-  }
-  static inline pom128_t pom_byter8(pom128_t x) {
-    return vextq_u64(x, vdupq_n_u64(0), 1);
-  }
-  #define POM_BYTEL8(x)       pom_bytel8(x)
-  #define POM_BYTER8(x)       pom_byter8(x)
-  #define POM_ZERO()          vdupq_n_u64(0)
-  static inline unsigned long long pom_getlo64(pom128_t x) {
-    return vgetq_lane_u64(x, 0);
-  }
-  #define POM_GETLO64(x)      pom_getlo64(x)
-#elif defined(__ALTIVEC__) || defined(__VSX__)
-  #define POM_ALTIVEC 1
-  #include <altivec.h>
-  typedef __vector unsigned long long pom128_t;
-  #define POM_ADD(x, y)       vec_add((x), (y))
-  #define POM_XOR(x, y)       vec_xor((x), (y))
-  #define POM_OR(x, y)        vec_or((x), (y))
-  static inline pom128_t pom_shl64(pom128_t x, unsigned int n) {
-    pom128_t sv = {n, n}; return vec_sl(x, sv);
-  }
-  static inline pom128_t pom_shr64(pom128_t x, unsigned int n) {
-    pom128_t sv = {n, n}; return vec_sr(x, sv);
-  }
-  #define POM_SHL64(x, n)     pom_shl64((x), (n))
-  #define POM_SHR64(x, n)     pom_shr64((x), (n))
-  static inline pom128_t pom_bytel8(pom128_t x) {
-    pom128_t zero = {0, 0};
-  #ifdef __LITTLE_ENDIAN__
-    return vec_sld(x, zero, 8);
-  #else
-    return vec_sld(zero, x, 8);
-  #endif
-  }
-  static inline pom128_t pom_byter8(pom128_t x) {
-    pom128_t zero = {0, 0};
-  #ifdef __LITTLE_ENDIAN__
-    return vec_sld(zero, x, 8);
-  #else
-    return vec_sld(x, zero, 8);
-  #endif
-  }
-  #define POM_BYTEL8(x)       pom_bytel8(x)
-  #define POM_BYTER8(x)       pom_byter8(x)
-  #define POM_ZERO()          ((pom128_t){0, 0})
-  static inline unsigned long long pom_getlo64(pom128_t x) {
-  #ifdef __LITTLE_ENDIAN__
-    return x[0];
-  #else
-    return x[1];
-  #endif
-  }
-  #define POM_GETLO64(x)      pom_getlo64(x)
-#else
-  #define POM_SCALAR 1
-  typedef struct { unsigned long long lo, hi; } pom128_t;
-  static inline pom128_t pom_add(pom128_t x, pom128_t y) {
-    pom128_t r; r.lo = x.lo + y.lo; r.hi = x.hi + y.hi; return r;
-  }
-  static inline pom128_t pom_xor(pom128_t x, pom128_t y) {
-    pom128_t r; r.lo = x.lo ^ y.lo; r.hi = x.hi ^ y.hi; return r;
-  }
-  static inline pom128_t pom_or(pom128_t x, pom128_t y) {
-    pom128_t r; r.lo = x.lo | y.lo; r.hi = x.hi | y.hi; return r;
-  }
-  static inline pom128_t pom_shl64(pom128_t x, int n) {
-    pom128_t r; r.lo = x.lo << n; r.hi = x.hi << n; return r;
-  }
-  static inline pom128_t pom_shr64(pom128_t x, int n) {
-    pom128_t r; r.lo = x.lo >> n; r.hi = x.hi >> n; return r;
-  }
-  static inline pom128_t pom_bytel8(pom128_t x) {
-    pom128_t r; r.hi = x.lo; r.lo = 0; return r;
-  }
-  static inline pom128_t pom_byter8(pom128_t x) {
-    pom128_t r; r.lo = x.hi; r.hi = 0; return r;
-  }
-  #define POM_ADD(x, y)       pom_add((x), (y))
-  #define POM_XOR(x, y)       pom_xor((x), (y))
-  #define POM_OR(x, y)        pom_or((x), (y))
-  #define POM_SHL64(x, n)     pom_shl64((x), (n))
-  #define POM_SHR64(x, n)     pom_shr64((x), (n))
-  #define POM_BYTEL8(x)       pom_bytel8(x)
-  #define POM_BYTER8(x)       pom_byter8(x)
-  static inline pom128_t pom_zero(void) {
-    pom128_t r; r.lo = r.hi = 0; return r;
-  }
-  #define POM_ZERO()          pom_zero()
-  static inline unsigned long long pom_getlo64(pom128_t x) { return x.lo; }
-  #define POM_GETLO64(x)      pom_getlo64(x)
-#endif
-
-#define POM_ROTL(x, n) POM_XOR(POM_SHL64((x),(n)), POM_SHR64((x),(64-(n))))
-
-#define POM_F0(i)  { \
-    i0 = ((i) - 0*2)  & mask1; \
-    i1 = ((i) - 2*2)  & mask1; \
-    i2 = ((i) - 3*2)  & mask1; \
-    i3 = ((i) - 7*2)  & mask1; \
-    i4 = ((i) - 13*2) & mask1; \
-    S[i0]   = POM_XOR(POM_ADD(POM_XOR(S[i1],   S[i2]),   S[i3]),   S[i4]); \
-    S[i0+1] = POM_XOR(POM_ADD(POM_XOR(S[i1+1], S[i2+1]), S[i3+1]), S[i4+1]); \
-    temp = S[i0]; \
-    S[i0]   = POM_XOR(POM_BYTEL8(S[i0]),   POM_BYTER8(S[i0+1])); \
-    S[i0+1] = POM_XOR(POM_BYTEL8(S[i0+1]), POM_BYTER8(temp)); \
-    S[i0]   = POM_ROTL(S[i0],  17); \
-    S[i0+1] = POM_ROTL(S[i0+1],17); \
-}
-
-#define POM_F(i)  { \
-    i0 = ((i) - 0*2)  & mask1; \
-    i1 = ((i) - 2*2)  & mask1; \
-    i2 = ((i) - 3*2)  & mask1; \
-    i3 = ((i) - 7*2)  & mask1; \
-    i4 = ((i) - 13*2) & mask1; \
-    S[i0]   = POM_ADD(S[i0],POM_XOR(POM_ADD(POM_XOR(S[i1],   S[i2]),   S[i3]),   S[i4])); \
-    S[i0+1] = POM_ADD(S[i0+1],POM_XOR(POM_ADD(POM_XOR(S[i1+1], S[i2+1]), S[i3+1]), S[i4+1])); \
-    temp = S[i0]; \
-    S[i0]   = POM_XOR(POM_BYTEL8(S[i0]),   POM_BYTER8(S[i0+1])); \
-    S[i0+1] = POM_XOR(POM_BYTEL8(S[i0+1]), POM_BYTER8(temp)); \
-    S[i0]   = POM_ROTL(S[i0],  17); \
-    S[i0+1] = POM_ROTL(S[i0+1],17); \
-}
-
-#define POM_G(i, random_number)  { \
-    index_global = ((random_number >> 16) & mask) << 1; \
-    for (j = 0; j < 64; j = j+2) { \
-        POM_F(i+j); \
-        index_global     = (index_global + 2) & mask1; \
-        index_local      = (((i + j) >> 1) - 0x1000 + (random_number & 0x1fff)) & mask; \
-        index_local      = index_local << 1; \
-        S[i0]            = POM_ADD(S[i0],  POM_SHL64(S[index_local],1)); \
-        S[i0+1]          = POM_ADD(S[i0+1],POM_SHL64(S[index_local+1],1)); \
-        S[index_local]   = POM_ADD(S[index_local],   POM_SHL64(S[i0],2)); \
-        S[index_local+1] = POM_ADD(S[index_local+1], POM_SHL64(S[i0+1],2)); \
-        S[i0]            = POM_ADD(S[i0],  POM_SHL64(S[index_global],1)); \
-        S[i0+1]          = POM_ADD(S[i0+1],POM_SHL64(S[index_global+1],1)); \
-        S[index_global]  = POM_ADD(S[index_global],  POM_SHL64(S[i0],3)); \
-        S[index_global+1]= POM_ADD(S[index_global+1],POM_SHL64(S[i0+1],3)); \
-        random_number   += (random_number << 2); \
-        random_number    = (random_number << 19) ^ (random_number >> 45) ^ 3141592653589793238ULL; \
-    } \
-}
-
-#define POM_H(i, random_number)  { \
-    index_global = ((random_number >> 16) & mask) << 1; \
-    for (j = 0; j < 64; j = j+2) { \
-        POM_F(i+j); \
-        index_global     = (index_global + 2) & mask1; \
-        index_local      = (((i + j) >> 1) - 0x1000 + (random_number & 0x1fff)) & mask; \
-        index_local      = index_local << 1; \
-        S[i0]            = POM_ADD(S[i0],  POM_SHL64(S[index_local],1)); \
-        S[i0+1]          = POM_ADD(S[i0+1],POM_SHL64(S[index_local+1],1)); \
-        S[index_local]   = POM_ADD(S[index_local],   POM_SHL64(S[i0],2)); \
-        S[index_local+1] = POM_ADD(S[index_local+1], POM_SHL64(S[i0+1],2)); \
-        S[i0]            = POM_ADD(S[i0],  POM_SHL64(S[index_global],1)); \
-        S[i0+1]          = POM_ADD(S[i0+1],POM_SHL64(S[index_global+1],1)); \
-        S[index_global]  = POM_ADD(S[index_global],  POM_SHL64(S[i0],3)); \
-        S[index_global+1]= POM_ADD(S[index_global+1],POM_SHL64(S[i0+1],3)); \
-        random_number  = POM_GETLO64(S[i3]); \
-    } \
-}
-
-int pomelo_hash(void *out, size_t outlen, const void *in, size_t inlen,
-        const void *salt, size_t saltlen,
-        unsigned int t_cost, unsigned int m_cost)
-{
-  unsigned long long i, j;
-  pom128_t temp;
-  unsigned long long i0, i1, i2, i3, i4;
-  pom128_t S[4096];
-  unsigned long long random_number, index_global, index_local;
-  unsigned long long state_size, mask, mask1;
-
-  if (inlen > 256 || saltlen > 64 || outlen > 256 ||
-      inlen < 0 || saltlen < 0 || outlen < 0) return 1;
-
-  state_size = 1ULL << (13 + m_cost);
-  mask  = (1ULL << (8 + m_cost)) - 1;
-  mask1 = (1ULL << (9 + m_cost)) - 1;
-
-  for (i = 0; i < inlen; i++)
-    ((unsigned char *) S)[i] = ((unsigned char *) in)[i];
-  for (i = 0; i < saltlen; i++)
-    ((unsigned char *) S)[inlen + i] = ((unsigned char *) salt)[i];
-  for (i = inlen + saltlen; i < 384; i++)
-    ((unsigned char *) S)[i] = 0;
-  ((unsigned char *) S)[384] = inlen & 0xff;
-  ((unsigned char *) S)[385] = (inlen >> 8) & 0xff;
-  ((unsigned char *) S)[386] = saltlen;
-  ((unsigned char *) S)[387] = outlen & 0xff;
-  ((unsigned char *) S)[388] = (outlen >> 8) & 0xff;
-  ((unsigned char *) S)[389] = 0;
-  ((unsigned char *) S)[390] = 0;
-  ((unsigned char *) S)[391] = 0;
-  ((unsigned char *) S)[392] = 1;
-  ((unsigned char *) S)[393] = 1;
-  for (i = 394; i < 416; i++)
-    ((unsigned char *) S)[i] = ((unsigned char *) S)[i - 1] + ((unsigned char *) S)[i - 2];
-
-  for (i = 13 * 2; i < (1ULL << (9 + m_cost)); i = i + 2)
-    POM_F0(i);
-
-  random_number = 123456789ULL;
-  for (i = 0; i < (1ULL << (8 + m_cost + t_cost)); i = i + 64)
-    POM_G(i, random_number);
-
-  for (i = 1ULL << (8 + m_cost + t_cost);
-       i < (1ULL << (9 + m_cost + t_cost)); i = i + 64)
-    POM_H(i, random_number);
-
-  for (i = 0; i < (1ULL << (9 + m_cost)); i = i + 2)
-    POM_F(i);
-
-  memcpy(out, ((unsigned char *) S) + state_size - outlen, outlen);
-  return 0;
 }
 
 /* POMELO verify: salted, 64 hex chars (32 bytes output), t_cost=2, m_cost=3 */
@@ -24694,121 +24229,6 @@ static int verify_sapcodvnh512(const char *hashstr, int hashlen,
     return memcmp(h, expected, 64) == 0;
 }
 
-/* SM3 hash implementation for sm3crypt */
-typedef struct { uint32_t h[8]; uint8_t buf[64]; uint64_t total; } hp_sm3_ctx;
-
-static const uint32_t hp_sm3_T[64] = {
-    0x79CC4519, 0xF3988A32, 0xE7311465, 0xCE6228CB,
-    0x9CC45197, 0x3988A32F, 0x7311465E, 0xE6228CBC,
-    0xCC451979, 0x988A32F3, 0x311465E7, 0x6228CBCE,
-    0xC451979C, 0x88A32F39, 0x11465E73, 0x228CBCE6,
-    0x9D8A7A87, 0x3B14F50F, 0x7629EA1E, 0xEC53D43C,
-    0xD8A7A879, 0xB14F50F3, 0x629EA1E7, 0xC53D43CE,
-    0x8A7A879D, 0x14F50F3B, 0x29EA1E76, 0x53D43CEC,
-    0xA7A879D8, 0x4F50F3B1, 0x9EA1E762, 0x3D43CEC5,
-    0x7A879D8A, 0xF50F3B14, 0xEA1E7629, 0xD43CEC53,
-    0xA879D8A7, 0x50F3B14F, 0xA1E7629E, 0x43CEC53D,
-    0x879D8A7A, 0x0F3B14F5, 0x1E7629EA, 0x3CEC53D4,
-    0x79D8A7A8, 0xF3B14F50, 0xE7629EA1, 0xCEC53D43,
-    0x9D8A7A87, 0x3B14F50F, 0x7629EA1E, 0xEC53D43C,
-    0xD8A7A879, 0xB14F50F3, 0x629EA1E7, 0xC53D43CE,
-    0x8A7A879D, 0x14F50F3B, 0x29EA1E76, 0x53D43CEC,
-    0xA7A879D8, 0x4F50F3B1, 0x9EA1E762, 0x3D43CEC5
-};
-
-static inline uint32_t hp_sm3_rotl(uint32_t x, int n) { return (x << n) | (x >> (32 - n)); }
-
-static inline uint32_t hp_sm3_FF(uint32_t x, uint32_t y, uint32_t z, int j)
-{
-    return (j < 16) ? (x ^ y ^ z) : ((x & y) | (x & z) | (y & z));
-}
-
-static inline uint32_t hp_sm3_GG(uint32_t x, uint32_t y, uint32_t z, int j)
-{
-    return (j < 16) ? (x ^ y ^ z) : ((x & y) | (~x & z));
-}
-
-static inline uint32_t hp_sm3_P0(uint32_t x) { return x ^ hp_sm3_rotl(x, 9) ^ hp_sm3_rotl(x, 17); }
-static inline uint32_t hp_sm3_P1(uint32_t x) { return x ^ hp_sm3_rotl(x, 15) ^ hp_sm3_rotl(x, 23); }
-
-static void hp_sm3_transform(hp_sm3_ctx *ctx, const uint8_t *data)
-{
-    uint32_t W[68], W1[64];
-    uint32_t A, B, C, D, E, F, G, H, SS1, SS2, TT1, TT2;
-    int j;
-
-    for (j = 0; j < 16; j++)
-        W[j] = ((uint32_t)data[j*4] << 24) | ((uint32_t)data[j*4+1] << 16) |
-               ((uint32_t)data[j*4+2] << 8) | data[j*4+3];
-    for (j = 16; j < 68; j++)
-        W[j] = hp_sm3_P1(W[j-16] ^ W[j-9] ^ hp_sm3_rotl(W[j-3], 15)) ^
-               hp_sm3_rotl(W[j-13], 7) ^ W[j-6];
-    for (j = 0; j < 64; j++)
-        W1[j] = W[j] ^ W[j+4];
-
-    A = ctx->h[0]; B = ctx->h[1]; C = ctx->h[2]; D = ctx->h[3];
-    E = ctx->h[4]; F = ctx->h[5]; G = ctx->h[6]; H = ctx->h[7];
-
-    for (j = 0; j < 64; j++) {
-        SS1 = hp_sm3_rotl(hp_sm3_rotl(A, 12) + E + hp_sm3_T[j], 7);
-        SS2 = SS1 ^ hp_sm3_rotl(A, 12);
-        TT1 = hp_sm3_FF(A, B, C, j) + D + SS2 + W1[j];
-        TT2 = hp_sm3_GG(E, F, G, j) + H + SS1 + W[j];
-        D = C; C = hp_sm3_rotl(B, 9); B = A; A = TT1;
-        H = G; G = hp_sm3_rotl(F, 19); F = E; E = hp_sm3_P0(TT2);
-    }
-
-    ctx->h[0] ^= A; ctx->h[1] ^= B; ctx->h[2] ^= C; ctx->h[3] ^= D;
-    ctx->h[4] ^= E; ctx->h[5] ^= F; ctx->h[6] ^= G; ctx->h[7] ^= H;
-}
-
-void hp_sm3_init(hp_sm3_ctx *ctx)
-{
-    ctx->h[0] = 0x7380166f; ctx->h[1] = 0x4914b2b9;
-    ctx->h[2] = 0x172442d7; ctx->h[3] = 0xda8a0600;
-    ctx->h[4] = 0xa96f30bc; ctx->h[5] = 0x163138aa;
-    ctx->h[6] = 0xe38dee4d; ctx->h[7] = 0xb0fb0e4e;
-    ctx->total = 0;
-    memset(ctx->buf, 0, 64);
-}
-
-void hp_sm3_update(hp_sm3_ctx *ctx, const uint8_t *data, size_t len)
-{
-    size_t off = ctx->total % 64;
-    ctx->total += len;
-    if (off) {
-        size_t fill = 64 - off;
-        if (len < fill) { memcpy(ctx->buf + off, data, len); return; }
-        memcpy(ctx->buf + off, data, fill);
-        hp_sm3_transform(ctx, ctx->buf);
-        data += fill; len -= fill;
-    }
-    while (len >= 64) { hp_sm3_transform(ctx, data); data += 64; len -= 64; }
-    if (len) memcpy(ctx->buf, data, len);
-}
-
-void hp_sm3_final(hp_sm3_ctx *ctx, uint8_t *out)
-{
-    uint64_t bits = ctx->total * 8;
-    size_t off = ctx->total % 64;
-    ctx->buf[off++] = 0x80;
-    if (off > 56) {
-        memset(ctx->buf + off, 0, 64 - off);
-        hp_sm3_transform(ctx, ctx->buf);
-        off = 0;
-    }
-    memset(ctx->buf + off, 0, 56 - off);
-    for (int i = 0; i < 8; i++)
-        ctx->buf[56 + i] = (uint8_t)(bits >> (56 - 8*i));
-    hp_sm3_transform(ctx, ctx->buf);
-    for (int i = 0; i < 8; i++) {
-        out[i*4]   = (uint8_t)(ctx->h[i] >> 24);
-        out[i*4+1] = (uint8_t)(ctx->h[i] >> 16);
-        out[i*4+2] = (uint8_t)(ctx->h[i] >> 8);
-        out[i*4+3] = (uint8_t)(ctx->h[i]);
-    }
-}
-
 /* SM3 compute function for bare hex hash (e988, mode 31100) */
 static void compute_sm3(const unsigned char *pass, int passlen,
     const unsigned char *salt, int saltlen, unsigned char *dest)
@@ -31862,6 +31282,9 @@ try_fullpass:
  * number of user-type matches emitted.
  */
 static int emit_user_matches(struct workitem *item, int *outpos, int deep);
+/* When set (bertillon), a match is reported here instead of being printed. */
+struct userdef_type;
+static void (*User_match_report)(const struct userdef_type *ut, int iter);
 
 /*
  * Is `name` the display name of a loaded user-defined type?
@@ -34525,8 +33948,8 @@ static int user_is_preferred(int idx)
 static int emit_user_matches(struct workitem *item, int *outpos, int deep)
 {
     int nuser = userdef_count();
-    const char *fdig, *fsalt;   /* digest and salt located by a stored form */
-    int fdiglen, fsaltlen;
+    const char *fdig, *fsalt, *fuser;   /* fields located by a stored form */
+    int fdiglen, fsaltlen, fuserlen;
     const char *ufield;         /* hash field re-cut for a colon-bearing form */
     int ufieldlen;
     const char *ucut_tail;      /* raw tail after a re-cut field, for output  */
@@ -34542,8 +33965,10 @@ static int emit_user_matches(struct workitem *item, int *outpos, int deep)
     int rest_l = 0;
     const unsigned char *vcand;     /* per-type candidate (salt stripped)    */
     int vcandlen;
-    const char *vsalt;              /* per-type salt, "" when unsalted       */
-    int vsaltlen;
+    const char *vsalt, *vuser;      /* per-type salt and user, "" when unused */
+    int vsaltlen, vuserlen;
+    const char *tail, *pw;          /* text after the hash field; its password */
+    int taillen;
     /* candidate password buffer for $HEX[] decode (per worker, via WS) */
     unsigned char *passbuf;
 
@@ -34582,11 +34007,11 @@ static int emit_user_matches(struct workitem *item, int *outpos, int deep)
      * still match.  Falls back to item->password when rest is unset.  Decode
      * $HEX[] the same way format_output does.
      *
-     * A SALTED user type needs that tail split instead: mdxfind emits such a
-     * type as `hash:salt:password`, so the salt is the field up to the next
-     * colon and the password is everything after it.  The split is done per
-     * type inside the loop below, because the registry can hold salted and
-     * unsalted types at once and only the salted ones want it.
+     * A type that reads `salt` or `user` needs that tail split instead:
+     * mdxfind emits hash:salt:password, hash:user:password or
+     * hash:salt:user:password, so each is the field up to the next colon and
+     * the password is everything after them.  The split is done per type
+     * inside the loop below, because the registry holds types of every kind.
      */
     { const char *rp = item->rest ? item->rest : item->password;
       int rlen = item->rest ? item->restlen : item->passlen;
@@ -34633,7 +34058,7 @@ static int emit_user_matches(struct workitem *item, int *outpos, int deep)
          * before the type was ever tried.
          */
         fdig = item->hashstr; fdiglen = item->hashlen;
-        fsalt = NULL; fsaltlen = 0;
+        fsalt = fuser = NULL; fsaltlen = fuserlen = 0;
         /* A FORM MAY CONTAIN LITERAL COLONS, and the field parse_line handed
          * us was cut at the FIRST colon, because that is the hash/candidate
          * separator for every other type. A form such as
@@ -34698,40 +34123,49 @@ static int emit_user_matches(struct workitem *item, int *outpos, int deep)
             }
             if (!userdef_form_split(&ut->form, ufield, ufieldlen,
                                     &fdig, &fdiglen, &fsalt, &fsaltlen,
-                                    NULL, NULL))
+                                    &fuser, &fuserlen))
                 continue;                /* field does not match this form */
             if (fdiglen != ut->diglen_hex) continue;
         } else {
             if (ut->diglen_hex != item->hashlen) continue;   /* hashlen filter */
         }
 
-        /* Salted types: split the retained tail into salt and password. The
-         * salt was previously passed as "" for every user type, so any
-         * expression referencing `salt` could never verify -- it was silently
-         * computed over an empty salt and never matched. */
-        vsalt = ""; vsaltlen = 0;
-        /* ucand/ucandlen are cand/candlen unless a colon-bearing form re-cut
-         * the field above, in which case they are the remainder after the
-         * form's own colons. The salted branch below is unreachable when a
-         * form supplied the salt, so its use of vpassbuf2 cannot collide. */
+        /* What the stored form did not supply comes from the tail: the salt,
+         * then the user, each up to the next colon, then the password.  A
+         * field a form supplied is NOT also taken from the tail, which would
+         * eat a password that contains a colon.  A $HEX[] field is decoded,
+         * as mdxfind writes one that holds a colon. */
+        vsalt = fsalt ? fsalt : ""; vsaltlen = fsaltlen;
+        vuser = fuser ? fuser : ""; vuserlen = fuserlen;
         vcand = ucand; vcandlen = ucandlen;
-        if (fsalt) {
-            /* The form already located the salt inside the hash field, so the
-             * tail is the password in full -- do NOT also split it on a colon,
-             * which would eat a password that contains one. */
-            vsalt = fsalt; vsaltlen = fsaltlen;
-        } else if (ut->slot_mask & USERDEF_SLOT_SALT) {
-            const char *colon = memchr(rest_p, ':', (size_t)rest_l);
+        tail    = ucut_tail ? ucut_tail : rest_p;
+        taillen = ucut_tail ? ucut_taillen : rest_l;
+        pw      = tail;
+        {
+            const char *end = tail + taillen, *colon;
             int dec2;
-            if (!colon) continue;            /* no salt field present */
-            vsalt    = rest_p;
-            vsaltlen = (int)(colon - rest_p);
-            dec2 = decode_hex_password(colon + 1,
-                                       rest_l - vsaltlen - 1,
-                                       (unsigned char *)WS->vpassbuf2, MAXLINE);
-            if (dec2 >= 0) { vcand = (const unsigned char *)WS->vpassbuf2; vcandlen = dec2; }
-            else           { vcand = (const unsigned char *)(colon + 1);
-                             vcandlen = rest_l - vsaltlen - 1; }
+            if (!fsalt && (ut->slot_mask & USERDEF_SLOT_SALT)) {
+                colon = memchr(pw, ':', (size_t)(end - pw));
+                if (!colon) continue;        /* no salt field present */
+                vsalt = pw; vsaltlen = (int)(colon - pw);
+                pw = colon + 1;
+            }
+            if (!fuser && (ut->slot_mask & USERDEF_SLOT_USER)) {
+                colon = memchr(pw, ':', (size_t)(end - pw));
+                if (!colon) continue;        /* no user field present */
+                vuser = pw; vuserlen = (int)(colon - pw);
+                pw = colon + 1;
+            }
+            if (pw != tail) {
+                dec2 = decode_hex_password(pw, (int)(end - pw),
+                                           (unsigned char *)WS->vpassbuf2, MAXLINE);
+                if (dec2 >= 0) { vcand = (const unsigned char *)WS->vpassbuf2; vcandlen = dec2; }
+                else           { vcand = (const unsigned char *)pw; vcandlen = (int)(end - pw); }
+            }
+            dec2 = decode_hex_password(vsalt, vsaltlen, WS->saltbin, MAX_SALT_BYTES);
+            if (dec2 >= 0) { vsalt = (const char *)WS->saltbin; vsaltlen = dec2; }
+            dec2 = decode_hex_password(vuser, vuserlen, WS->altsaltbin, MAX_SALT_BYTES);
+            if (dec2 >= 0) { vuser = (const char *)WS->altsaltbin; vuserlen = dec2; }
         }
 
         /* The hx VM emits lowercase hex (ROLE_HEX); the input may be upper-
@@ -34752,7 +34186,7 @@ static int emit_user_matches(struct workitem *item, int *outpos, int deep)
           for (uiter = 1; uiter <= maxx && !eq; uiter++) {
             int ne, ei;
             r = hx_vm_run(&UserVMs[u], ip, il,
-                          vsalt, vsaltlen, "", 0, "", 0, "", 0);
+                          vsalt, vsaltlen, "", 0, "", 0, vuser, vuserlen);
             ne = ut->prog->has_emit ? UserVMs[u].emits.n : 1;
             if (want ? want == uiter : uiter > deep) {
               for (ei = 0; ei < ne && !eq; ei++) {
@@ -34773,6 +34207,7 @@ static int emit_user_matches(struct workitem *item, int *outpos, int deep)
           }
         }
         if (!eq) continue;
+        if (User_match_report) { User_match_report(ut, uiter); matched++; continue; }
 
         /* --- match: emit via the existing format_output path --- */
         {
@@ -34794,51 +34229,20 @@ static int emit_user_matches(struct workitem *item, int *outpos, int deep)
              * A declared stored form is reported bare, as mdxfind reports it
              * and as built-in stored forms are. */
             item->match_iter = ut->form.npieces ? 0 : uiter;
-            if (fsalt) {
-                /*
-                 * A stored form put the salt INSIDE the hash field, which is
-                 * printed in full, so printing it again as its own column would
-                 * duplicate it -- and skipping over it in the tail, as the salted
-                 * branch below does, truncates the plaintext by the salt width
-                 * plus one. Report the stored form verbatim followed by the whole
-                 * tail, so the line emitted is the shape that was read and feeds
-                 * straight back in.
-                 */
-                synth.flags      = 0;
-                item->salt       = NULL;
-                item->saltlen    = 0;
-                if (ucut_tail) {
-                    /* The form carried literal colons, so the field printed
-                     * must be the RE-CUT one -- item->hashstr is still cut at
-                     * the first colon, which would print the digest alone and
-                     * then dump the form's own salt into the plaintext. Print
-                     * the field the form actually matched, and the tail that
-                     * followed it, so the line feeds straight back in. */
-                    item->hashstr = (char *)ufield;
-                    item->hashlen = ufieldlen;
-                    item->password = (char *)ucut_tail;
-                    item->passlen  = ucut_taillen;
-                } else {
-                    item->password   = item->rest ? item->rest : save_pass;
-                    item->passlen    = item->rest ? item->restlen : save_passlen;
-                }
-            } else if (ut->slot_mask & USERDEF_SLOT_SALT) {
-                /* Report hash:salt:password, matching what mdxfind emits for
-                 * a salted user type. Feeding the unsplit tail here printed
-                 * the salt as part of the plaintext, and because that tail
-                 * contains a colon it came back $HEX[]-encoded. */
-                synth.flags    = HTF_SALTED;
-                item->salt     = (char *)vsalt;
-                item->saltlen  = vsaltlen;
-                item->password = (char *)(rest_p + vsaltlen + 1);
-                item->passlen  = rest_l - vsaltlen - 1;
-            } else {
-                synth.flags = 0;            /* unsalted */
-                item->salt       = NULL;
-                item->saltlen    = 0;
-                item->password   = item->rest ? item->rest : save_pass;
-                item->passlen    = item->rest ? item->restlen : save_passlen;
-            }
+            /* Print the line in the shape it was read, so it feeds straight
+             * back in: the hash field (re-cut when the form holds colons, as
+             * item->hashstr stops at the first one), then the salt and user
+             * fields taken from the tail, verbatim and in their own column
+             * -- left in the password they would come back $HEX[]-encoded --
+             * then the password. A field inside a stored form is already in
+             * the hash field and is not repeated. */
+            item->hashstr  = (char *)ufield;
+            item->hashlen  = ufieldlen;
+            synth.flags    = pw != tail ? HTF_SALTED : 0;
+            item->salt     = pw != tail ? (char *)tail : NULL;
+            item->saltlen  = pw != tail ? (int)(pw - 1 - tail) : 0;
+            item->password = (char *)pw;
+            item->passlen  = (int)(tail + taillen - pw);
 
             format_output(item, WS->fmtbuf, &olen);
 
@@ -34865,72 +34269,6 @@ static int emit_user_matches(struct workitem *item, int *outpos, int deep)
     }
 
     return matched;
-}
-
-/*
- * Register all hashpipe compute_* functions into the hx registry.
- * Called once after init_hashtypes().  Names are lowercased.
- */
-static void hx_register_hashpipe_types(void)
-{
-    int i;
-    for (i = 0; i < Numtypes; i++) {
-        struct hashtype *ht = &Hashtypes[i];
-        char lcname[128];
-        int j, len;
-
-        if (!ht->compute || ht->hashlen <= 0)
-            continue;
-
-        /* lowercase the type name */
-        len = strlen(ht->name);
-        if (len >= (int)sizeof(lcname)) continue;
-        for (j = 0; j < len; j++)
-            lcname[j] = tolower((unsigned char)ht->name[j]);
-        lcname[len] = '\0';
-
-        /* skip if already registered (e.g. transforms) */
-        if (hx_func_lookup(lcname))
-            continue;
-
-        hx_func_register(lcname, hx_bridge_hash, ht->hashlen,
-                          ht->compute, ht->hashlen,
-                          ROLE_CAP_BIN | ROLE_CAP_HEX | ROLE_CAP_B64 |
-                          ROLE_CAP_UC,
-                          ROLE_HEX);
-
-        /* Register underscore variant for hyphenated names (gost-crypto → gost_crypto) */
-        if (strchr(lcname, '-')) {
-            char altname[128];
-            strncpy(altname, lcname, sizeof(altname) - 1);
-            altname[sizeof(altname) - 1] = '\0';
-            for (j = 0; altname[j]; j++)
-                if (altname[j] == '-') altname[j] = '_';
-            if (!hx_func_lookup(altname))
-                hx_func_register(altname, hx_bridge_hash, ht->hashlen,
-                                  ht->compute, ht->hashlen,
-                                  ROLE_CAP_BIN | ROLE_CAP_HEX | ROLE_CAP_B64 |
-                          ROLE_CAP_UC,
-                                  ROLE_HEX);
-        }
-    }
-    /* The BLAKE2 types are verify types (HTV replaces their compute, since
-     * their stored form is $BLAKE2$hex or bare hex), so the loop above
-     * skips them; their digests are plain functions and hx.8 names them. */
-    {
-        static const struct { const char *name; void (*fn)(const unsigned char *, int,
-            const unsigned char *, int, unsigned char *); int len; } b2[] = {
-            { "blake2b512", compute_blake2b512, 64 },
-            { "blake2b256", compute_blake2b256, 32 },
-            { "blake2s256", compute_blake2s256, 32 },
-        };
-        for (i = 0; i < (int)(sizeof b2 / sizeof b2[0]); i++)
-            if (!hx_func_lookup(b2[i].name))
-                hx_func_register(b2[i].name, hx_bridge_hash, b2[i].len,
-                                 b2[i].fn, b2[i].len,
-                                 ROLE_CAP_BIN | ROLE_CAP_HEX | ROLE_CAP_B64 |
-                                 ROLE_CAP_UC, ROLE_HEX);
-    }
 }
 
 /* Decode a $HEX[...] / $TESTVEC[...] wrapper on an hx variable binding,
@@ -34970,8 +34308,6 @@ static int run_hx_mode(const char *expr, const char *hx_file,
     if (!_ws) { perror("calloc"); return 1; }
     ws_init_rhash(_ws);
     WS = _ws;
-
-    hx_register_hashpipe_types();
 
     prog = hx_compile_expr(expr, hx_file);
     if (!prog) {
@@ -35340,35 +34676,18 @@ int main(int argc, char **argv)
      * SAME $MDXFIND_CACHE/userdef.txt the mdxfind loader reads, via the
      * shared userdef.c core, so hashpipe IDENTIFIES the user types (the
      * "userdef: loaded USER_<name> ..." lines) consistently with mdxfind.
-     * hx_compile_expr (called inside userdef_load) needs the hashpipe
-     * compute_* functions present in the hx registry first; that registry
-     * is populated by hx_register_hashpipe_types() (idempotent -- it skips
-     * already-registered names, so run_hx_mode's later call is harmless).
+     * hx_types_register() must come first: hx_compile_expr (called inside
+     * userdef_load) resolves names as it compiles. It is the only
+     * registration: a composite type name such as md5sha1 is not a
+     * function, here or under -X and -F; it is written md5(sha1(pass)).
      * hashpipe links userdef_hp.o (built WITHOUT -DUSERDEF_HAVE_CODEGEN):
      * the dedup-advisory + GPU-eligibility niceties are guarded out (no
      * codegen catalog, no GPU path here); the shared core still parses,
      * compiles, registers, rejects-salted, records skips, and suggests a
      * content-hash id.
-     *
-     * userdef_load probes each compiled program with the hx VM (to learn
-     * its digest length), and the hashpipe compute_* bridges dereference
-     * the per-thread WS workspace -- so we must establish a workspace on
-     * THIS thread first, mirroring run_hx_mode's setup.  The probe runs on
-     * the main thread before the worker pool starts, so a single transient
-     * workspace here is sufficient and safe.
      */
-    hx_register_hashpipe_types();
-    {
-        struct workspace *_uws = (struct workspace *)calloc(1, sizeof(*_uws));
-        if (_uws) {
-            ws_init_rhash(_uws);
-            WS = _uws;
-            userdef_load(getenv("MDXFIND_CACHE"));
-            WS = NULL;
-            ws_free_rhash(_uws);
-            free(_uws);
-        }
-    }
+    hx_types_register();
+    userdef_load(getenv("MDXFIND_CACHE"));
 
     /* -Y: the load report (if any) has now been printed; exit before reading
      * stdin, so this is a pure "validate userdef.txt" mode. */
