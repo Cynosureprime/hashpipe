@@ -488,7 +488,7 @@ both tools' output into one ledger.
 | The salt is hashed as the bytes given. `Alice@Example.com` gives a different digest from `alice@example.com` | if the site lowercased before hashing, either lowercase the salts or define a SECOND stanza (its own `id`) with `lower(salt)`. Verified: `sha1("hedgehog" . lower(salt) . pass)` on `Alice@Example.com` reproduces the lowercase digest |
 | `.` and `+` in a local part are ordinary salt bytes | `bob.smith+news@example.org` loads and solves unaltered |
 | A quoted local part may contain `:` | in the hash file the salt MUST be `$HEX[...]`, or the colon splits it and the type finds nothing, exit 0. mdxfind then finds it, but WRITES THE SALT BACK UNWRAPPED, colon and all |
-| hashpipe does not decode a `$HEX[]` salt for a USER type, and does not re-split a colon-bearing one | such a line goes to stderr under `-c`, auto and `-m u<id>` alike, though it is correct. Built-in salted types (e.g. SHA1SALTPASS) read back both forms. A DEFECT, open at the build in §10. Until fixed, check those lines one at a time with `hashpipe -X ... -s '<salt>'` |
+| hashpipe decodes a `$HEX[]` salt for a USER type, and does not re-split a bare colon-bearing one | `<hash>:$HEX[22613a6222406578616d706c652e636f6d]:<pass>` verifies under `-c`, auto and `-m u<id>`; the same salt with its colon bare goes to stderr, though it is correct. Wrap such a salt before piping mdxfind's output in |
 
 ### Traps, by symptom
 
